@@ -156,7 +156,7 @@ Not yet; the 20 built-in rules are fixed. Custom rule files are planned but not 
 
 ## License
 
-> ⚠️ TBD: the license has not been chosen yet. The author will decide before release and fill this in (with a LICENSE file at the repo root). Third-party dependency licenses are listed in `THIRD_PARTY_NOTICES.md`.
+This project is released under the [MIT License](LICENSE). Third-party dependency licenses are listed in `THIRD_PARTY_NOTICES.md`.
 
 ## Third-party notices
 

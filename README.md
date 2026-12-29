@@ -156,7 +156,7 @@ CLI 输出末尾打印 `results_db:` 落库路径（JSON 为 `results_db` 字段
 
 ## 许可证
 
-> ⚠️ 待定：许可证尚未选定，发布前由作者拍板后在此填入（并在仓库根目录放 LICENSE 文件）。第三方依赖的许可证见 `THIRD_PARTY_NOTICES.md`。
+本项目以 [MIT 许可证](LICENSE) 发布。第三方依赖的许可证见 `THIRD_PARTY_NOTICES.md`。
 
 ## 致谢与第三方
 
