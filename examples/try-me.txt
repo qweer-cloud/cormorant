@@ -1,0 +1,12 @@
+# Cormorant 试用样本：以下全部为构造的假秘密，不含真实凭据。
+# 用法：cormorant scan examples/try-me.txt
+# 预期：命中手机号、邮箱、硬编码密码、Bearer Token、内网 IP 等若干条；
+#       占位示例（test123456）应被降为低置信，表达式赋值不应报成真秘密。
+
+联系人手机：13800138000，邮箱：zhangsan@example-corp.com
+dbPassword = "RiverStone2026!"
+Authorization: Bearer abcTest1234567890XYZabc
+内网数据库：10.20.30.40:3306
+password = process.env.DB_PASS
+password = "test123456"
+订单号：9994111111111111111

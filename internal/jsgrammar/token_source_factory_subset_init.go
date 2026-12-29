@@ -1,0 +1,4 @@
+
+package jsgrammar
+
+func ensureBuiltinTokenSourceFactories() {}

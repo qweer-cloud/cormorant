@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>Cormorant · 离线敏感信息提取</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#060b16;--panel:#0b1424;--panel2:#0e1930;--line:#1c2c47;--txt:#e8eef7;--dim:#8fa3bd;--blue:#2f7bff;--green:#2fbf71;--red:#f0564f;--amber:#f5a623;--purple:#9b6bff}
+body{background:var(--bg);color:var(--txt);font:14px/1.55 "Microsoft YaHei UI","Segoe UI",sans-serif;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+.titlebar{height:42px;flex:none;display:flex;align-items:center;gap:10px;padding:0 6px 0 14px;background:#081020;border-bottom:1px solid var(--line);user-select:none}
+.titlebar img{width:23px;height:23px;border-radius:6px}
+.titlebar .t{font-size:13.5px;color:#c4d2e6;white-space:nowrap}
+.titlebar .sp{flex:1;align-self:stretch}
+.winbtn{width:46px;height:34px;border:0;border-radius:7px;background:none;color:#c4d2e6;cursor:pointer;display:grid;place-items:center}
+.winbtn:hover{background:#16294a;color:#fff}
+.winbtn.close:hover{background:#c42b1c;color:#fff}
+.app{flex:1;display:flex;min-height:0}
+.rsz{position:fixed;z-index:60}
+.rsz.n{top:0;left:12px;right:12px;height:6px;cursor:ns-resize}
+.rsz.s{bottom:0;left:12px;right:12px;height:6px;cursor:ns-resize}
+.rsz.w{left:0;top:12px;bottom:12px;width:6px;cursor:ew-resize}
+.rsz.e{right:0;top:12px;bottom:12px;width:6px;cursor:ew-resize}
+.rsz.nw{top:0;left:0;width:12px;height:12px;cursor:nwse-resize}
+.rsz.ne{top:0;right:0;width:12px;height:12px;cursor:nesw-resize}
+.rsz.sw{bottom:0;left:0;width:12px;height:12px;cursor:nesw-resize}
+.rsz.se{bottom:0;right:0;width:12px;height:12px;cursor:nwse-resize}
+body.max .rsz{display:none}
+aside{width:208px;flex:none;background:linear-gradient(180deg,#081020,#060b16);border-right:1px solid var(--line);display:flex;flex-direction:column}
+.logo{padding:20px 20px 14px}.logo b{font-size:21px;letter-spacing:.3px}.logo span{display:block;color:var(--dim);font-size:12px;margin-top:2px}
+nav{padding:6px 10px;flex:1}
+nav button{display:flex;align-items:center;gap:11px;width:100%;padding:11px 14px;margin:2px 0;background:none;border:0;border-left:3px solid transparent;border-radius:8px;color:#c4d2e6;font-size:15px;cursor:pointer;text-align:left}
+nav button:hover{background:#0e1c34}nav button.on{background:linear-gradient(90deg,#123a75,#0d2a57);border-left-color:var(--blue);color:#fff}
+.sidefoot{position:relative;height:260px;flex:none;color:var(--dim);font-size:12px}
+.sidefoot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;display:block;-webkit-mask-image:linear-gradient(180deg,transparent,#000 34%);mask-image:linear-gradient(180deg,transparent,#000 34%)}
+.sidefoot span{position:absolute;left:14px;bottom:10px;color:#c4d2e6;text-shadow:0 1px 4px #000}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:7px}
+main{flex:1;overflow-y:auto;padding:0 26px 26px}
+.page{display:none}.page.on{display:block}
+.hero{position:relative;border-radius:0 0 14px 14px;overflow:hidden;margin:0 -26px 18px;background:#050a16;height:216px}
+.hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 26%}
+h2{font-size:19px;margin:22px 0 12px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.card{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;gap:16px;align-items:center}
+.card .ic{width:46px;height:46px;flex:none;border-radius:12px;display:grid;place-items:center;font-size:22px}
+.card b{font-size:30px;line-height:1.1}.card span{color:var(--dim);font-size:13px;display:block}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-top:16px}
+.panel h3{font-size:16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center}
+.panel h3 small{color:var(--dim);font-weight:400;font-size:12px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+input[type=text],select,textarea{background:#081222;border:1px solid var(--line);border-radius:9px;color:var(--txt);padding:10px 13px;font-size:14px;outline:none}
+input[type=text]:focus,textarea:focus{border-color:var(--blue)}
+.grow{flex:1;min-width:200px}
+.btn{background:#12233f;border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:10px 18px;font-size:14px;cursor:pointer}
+.btn:hover{border-color:var(--blue)}.btn:disabled{opacity:.45;cursor:default}
+.btn.pri{background:linear-gradient(180deg,#3a8bff,#1f6bf0);border-color:#3a8bff;color:#fff;font-weight:600;padding:10px 26px}
+.btn.danger:hover{border-color:var(--red);color:#ffb3ae}
+.chk{display:inline-flex;gap:7px;align-items:center;color:#c4d2e6;cursor:pointer;margin-right:18px}
+.chk input{width:16px;height:16px;accent-color:var(--blue)}
+.grid2{display:grid;grid-template-columns:1fr 1.35fr;gap:16px}
+.gridScan{display:grid;grid-template-columns:1.9fr 1fr;gap:16px;align-items:start}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{color:var(--dim);font-weight:500;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none}
+td{padding:9px 10px;border-bottom:1px solid #12203a;vertical-align:middle}
+tr.sel td{background:#12315f}tbody tr{cursor:pointer}tbody tr:hover td{background:#0e2142}tbody tr.sel:hover td{background:#12315f}
+.badge{display:inline-block;min-width:30px;text-align:center;padding:2px 9px;border-radius:7px;font-weight:700;color:#fff}
+.bA{background:#d93a34}.bB{background:#e08a00}.bC{background:#3d6fb8}
+.mono{font-family:Consolas,"Courier New",monospace;word-break:break-all}
+.dim{color:var(--dim)}.loc{color:#7db4ff}
+.bar{height:5px;background:#1a2c4a;border-radius:3px;margin-top:4px;width:74px}.bar i{display:block;height:100%;background:var(--blue);border-radius:3px}
+.st{white-space:nowrap}.st i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.task{display:flex;gap:12px;align-items:center;padding:11px 12px;border-radius:10px;cursor:pointer}
+.task:hover{background:#0e2142}.task .grow{min-width:0}
+.task b{font-weight:600}.task small{color:var(--dim);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empty{color:var(--dim);padding:22px 6px;text-align:center}
+.status{color:#b9c9df;margin-top:14px;font-size:13.5px;word-break:break-all}
+.prog{height:8px;background:#12233f;border-radius:5px;margin-top:10px;overflow:hidden;display:none}
+.prog i{display:block;height:100%;background:linear-gradient(90deg,#2f7bff,#2fbf71);transition:width .25s}
+.kv{display:grid;grid-template-columns:74px 1fr;gap:9px 12px;font-size:14px}
+.kv dt{color:var(--dim)}
+.ctx{background:#081222;border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:8px;padding:11px 14px;margin-top:14px;white-space:pre-wrap;word-break:break-all;font-family:Consolas,monospace;font-size:13px;max-height:300px;overflow:auto}
+.pill{display:inline-block;padding:3px 12px;border:1px solid var(--line);border-radius:20px;color:#c4d2e6;margin:0 8px 8px 0;font-size:13px}
+.pill b{color:var(--green)}
+.timeline{border-left:2px solid #1c3a66;margin-left:6px;padding-left:20px}
+.timeline div{position:relative;padding:7px 0;color:#c4d2e6}
+.timeline div:before{content:"";position:absolute;left:-26px;top:14px;width:9px;height:9px;border-radius:50%;background:var(--blue)}
+.timeline time{color:var(--dim);margin-right:14px;font-size:13px}
+.modal{position:fixed;inset:0;background:rgba(3,6,13,.72);display:none;place-items:center;z-index:9}
+.modal.on{display:grid}
+.box{background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:26px;width:min(640px,92vw);max-height:88vh;overflow:auto}
+.box h3{font-size:18px;margin-bottom:14px}.box textarea{width:100%;min-height:110px;resize:vertical}
+.box input[type=text]{width:100%}
+.check{padding:8px 0;border-bottom:1px solid #12203a;font-size:13.5px}
+.ok{color:var(--green)}.bad{color:#ff8f88}
+label.fl{display:block;color:var(--dim);margin:14px 0 6px;font-size:13px}
+</style></head><body>
+<header class="titlebar" id="titlebar">
+ <img src="__ICON__" alt=""><span class="t">Cormorant · 离线敏感信息提取</span>
+ <div class="sp"></div>
+ <button class="winbtn" title="最小化" onclick="winBtn('min')"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2"/></svg></button>
+ <button class="winbtn" id="winMaxBtn" title="最大化" onclick="winBtn('max')"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><rect x="1.5" y="1.5" width="9" height="9" stroke="currentColor" stroke-width="1.2"/></svg></button>
+ <button class="winbtn close" title="关闭" onclick="winBtn('close')"><svg width="12" height="12" viewBox="0 0 12 12"><path d="m2 2 8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.2"/></svg></button>
+</header>
+<div class="app">
+<aside>
+ <div class="logo" style="display:flex;gap:12px;align-items:center"><img src="__ICON__" alt="" style="width:42px;height:42px;border-radius:10px"><div><b>Cormorant</b><span>离线敏感信息提取</span></div></div>
+ <nav id="nav"></nav>
+ <div class="sidefoot"><img src="__SIDEFOOT__" alt="Cormorant"><span id="ver"></span></div>
+</aside>
+<main id="main"></main>
+</div>
+<div class="rsz n" data-dir="n"></div><div class="rsz s" data-dir="s"></div>
+<div class="rsz w" data-dir="w"></div><div class="rsz e" data-dir="e"></div>
+<div class="rsz nw" data-dir="nw"></div><div class="rsz ne" data-dir="ne"></div>
+<div class="rsz sw" data-dir="sw"></div><div class="rsz se" data-dir="se"></div>
+<div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
+<script>
+"use strict";
+const svg=p=>`<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none">${p}</svg>`;
+const ICONS={
+home:svg('<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>'),
+scan:svg('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6M8 11h6"/>'),
+findings:svg('<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h5"/><circle cx="16.5" cy="16.5" r="2.5"/><path d="m21 21-2.8-2.8"/>'),
+report:svg('<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h6"/>'),
+history:svg('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3.5 2"/>'),
+mcp:svg('<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'),
+settings:svg('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>'),
+folder:svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+alert:svg('<path d="M12 3 2.5 20h19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.4" r=".4" fill="currentColor"/>'),
+check:svg('<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16 9.5"/>'),
+doc:svg('<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/>')};
+const PAGES=[["home","概览"],["scan","扫描任务"],["findings","发现结果"],["report","报告导出"],["history","历史记录"],["mcp","MCP"],["settings","设置"]];
+let page="home", S=null, sortCol=-1, sortDesc=false;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const verdictName={pending:"待定",confirmed:"已确认",false_positive:"误报",ignored:"忽略"};
+const reportName={none:"未入报告",ready:"可提交",submitted:"已提交",accepted:"已接受",rejected:"已拒绝",duplicate:"重复"};
+function nav(){ $("nav").innerHTML=PAGES.map(p=>`<button class="${page===p[0]?'on':''}" onclick="go('${p[0]}')">${ICONS[p[0]]}${p[1]}</button>`).join(""); }
+function go(p){ page=p; nav(); render(); if(p==="history"||p==="home"||p==="mcp") call("refresh"); }
+async function call(name,...a){ try{ return await window[name](...a); }catch(e){ toast(String(e)); } }
+function toast(msg){ showModal(`<h3>提示</h3><p style="white-space:pre-wrap">${esc(msg)}</p><div class="row" style="margin-top:20px;justify-content:flex-end"><button class="btn pri" onclick="hideModal()">知道了</button></div>`); }
+function showModal(h){ $("modalBox").innerHTML=h; $("modal").classList.add("on"); }
+function hideModal(){ $("modal").classList.remove("on"); }
+window.__push=function(s){ S=s; $("ver").textContent="v"+s.version; render(); };
+/* 自绘标题栏：原生标题栏已去掉，拖动/缩放/按钮经绑定转发给宿主窗口。
+   浏览器预览时绑定不存在，静默跳过。 */
+async function winBtn(k){ if(!window.winControl) return; await call("winControl",k); syncMax(); }
+async function syncMax(){ if(!window.winIsMax) return;
+ try{ const m=await window.winIsMax(); document.body.classList.toggle("max",!!m);
+  $("winMaxBtn").title=m?"还原":"最大化";
+  $("winMaxBtn").innerHTML=m?'<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><rect x="3" y="1.5" width="7.5" height="7.5" stroke="currentColor" stroke-width="1.2"/><path d="M1.5 4.5v6h7.5" stroke="currentColor" stroke-width="1.2"/></svg>'
+   :'<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><rect x="1.5" y="1.5" width="9" height="9" stroke="currentColor" stroke-width="1.2"/></svg>';
+ }catch(e){} }
+$("titlebar").addEventListener("mousedown",e=>{
+ if(e.target.closest(".winbtn")||!window.winDrag) return;
+ if(e.detail===2){ winBtn("max"); return; }
+ if(e.button===0) call("winDrag");
+});
+document.querySelectorAll(".rsz").forEach(el=>el.addEventListener("mousedown",e=>{
+ if(e.button===0&&window.winResize) call("winResize",el.dataset.dir);
+}));
+let rszT; window.addEventListener("resize",()=>{ clearTimeout(rszT); rszT=setTimeout(syncMax,120); });
+syncMax();
+function statsCards(){ const t=S.stats; const split=(a,b)=>`本机 ${a} · MCP ${b}`; const c=[
+ [ICONS.folder,"#2f7bff",t.total,"发现总数（"+split(t.localTotal,t.mcpTotal)+"）"],[ICONS.alert,"#f0564f",t.aLevel,"A 级发现"],
+ [ICONS.check,"#2fbf71",t.confirmed,"已确认（"+split(t.localConfirmed,t.mcpConfirmed)+"）"],[ICONS.doc,"#9b6bff",t.ready,"报告就绪（"+split(t.localReady,t.mcpReady)+"）"]];
+ return `<div class="cards">${c.map(x=>`<div class="card"><div class="ic" style="background:${x[1]}22;color:${x[1]}">${x[0]}</div><div><b>${x[2]}</b><span>${x[3]}</span></div></div>`).join("")}</div>`; }
+function scanPanel(title){ return `<div class="panel"><h3>${title}<small>离线本地处理 · 不上传原始数据</small></h3>
+ <div class="row"><input type="text" id="paths" class="grow" placeholder="选择文件或目录，多个路径用分号分隔" value="${esc(S.paths)}">
+ <button class="btn" onclick="pick(false)">添加文件</button><button class="btn" onclick="pick(true)">添加目录</button>
+ ${S.scanning?`<button class="btn danger" onclick="call('cancelScan')">取消扫描</button>`:`<button class="btn pri" onclick="startScan()">▶ 开始扫描</button>`}</div>
+ <div class="row" style="margin-top:14px">
+ <label class="chk"><input type="checkbox" id="hideT" ${S.filter.hideT?"checked":""} onchange="setFilter()">隐藏待确认(C类)</label>
+ <label class="chk"><input type="checkbox" id="hideP" ${S.filter.hideP?"checked":""} onchange="setFilter()">隐藏占位示例</label>
+ <label class="chk"><input type="checkbox" id="excludeEnv" ${S.settings.excludeEnv?"checked":""}>排除 .env</label>
+ <label class="chk"><input type="checkbox" id="includeHidden" ${S.settings.includeHidden?"checked":""}>包含隐藏目录</label>
+ <label class="chk" style="margin-left:auto"><input type="checkbox" id="showFull" ${S.showFull?"checked":""} onchange="call('setShowFull',this.checked)">显示完整值</label></div>
+ <div class="status">${esc(S.status)}</div>
+ <div class="prog" style="display:${S.scanning||S.progress>0?"block":"none"}"><i style="width:${S.progress}%"></i></div></div>`; }
+async function pick(folder){ const r=await call("pickPaths",folder); if(r) { const el=$("paths"); if(el) el.value=r; } }
+async function startScan(){ const p=$("paths").value; await call("startScan",p,$("excludeEnv").checked,$("includeHidden").checked); }
+function setFilter(){ call("setFilter",+$("fTier")?.value||0,+$("fConf")?.value||0,+$("fVerdict")?.value||0,+$("fReport")?.value||0,
+  $("hideT")?$("hideT").checked:S.filter.hideT, $("hideP")?$("hideP").checked:S.filter.hideP, $("fSearch")?$("fSearch").value:""); }
+function findingRows(list){ if(!list.length) return `<div class="empty">暂无发现。先在上方选择文件或目录开始扫描。</div>`;
+ return `<table><thead><tr><th onclick="sortBy(0)">级</th><th onclick="sortBy(1)">类型</th><th onclick="sortBy(5)">原始值</th><th onclick="sortBy(3)">置信度</th><th>真实性</th><th onclick="sortBy(6)">出处</th></tr></thead><tbody>
+ ${list.map(f=>`<tr class="${f.idx===S.selected?'sel':''}" onclick="selectRow(${f.idx})"><td><span class="badge b${esc(f.tier)}">${esc(f.tier)}</span></td>
+ <td>${esc(f.type)}${f.loose?' <span class="dim">(线索)</span>':''}</td><td class="mono">${esc(f.value)}</td>
+ <td>${f.conf}<div class="bar"><i style="width:${f.conf}%"></i></div></td>
+ <td class="st"><i style="background:${f.verdict==='confirmed'?'var(--green)':f.verdict==='false_positive'?'var(--red)':'var(--amber)'}"></i>${verdictName[f.verdict]||"待定"}</td>
+ <td class="loc">${esc(f.loc)}</td></tr>`).join("")}</tbody></table>`; }
+function sortBy(c){ if(sortCol===c) sortDesc=!sortDesc; else {sortCol=c;sortDesc=false;} call("sortBy",c,sortDesc); }
+function selectRow(i){ call("selectRow",i); }
+function detailPanel(){ const f=S.findings.find(x=>x.idx===S.selected);
+ if(!f) return `<div class="panel"><h3>详情预览</h3><div class="empty">选中一条结果后，这里显示完整出处、上下文与校验备注。</div></div>`;
+ return `<div class="panel"><h3>详情预览<small>${esc(f.rule)}</small></h3>
+ <div class="row"><span class="badge b${esc(f.tier)}">${esc(f.tier)}</span><b style="font-size:17px">${esc(f.type)}</b>
+ <span class="dim" style="margin-left:auto">${f.conf>=90?"高置信度":f.conf>=60?"中置信度":"低置信度"}</span></div>
+ <dl class="kv" style="margin-top:16px"><dt>原始值</dt><dd class="mono">${esc(f.value)}</dd>
+ <dt>置信度</dt><dd>${f.conf}<div class="bar" style="width:180px"><i style="width:${f.conf}%"></i></div></dd>
+ <dt>真实性</dt><dd>${verdictName[f.verdict]||"待定"}</dd><dt>报告</dt><dd>${reportName[f.report]||"未入报告"}</dd>
+ <dt>出处</dt><dd class="loc">${esc(f.loc)}</dd><dt>出现</dt><dd>${f.count} 处</dd></dl>
+ <div class="ctx">${esc(S.detail)}</div>
+ ${S.readOnly?`<p class="dim" style="margin-top:14px">MCP 任务只读查看：标记与报告门禁已禁用（避免写入 MCP 独立库），导出仍可用；标记请走 MCP 工具。</p>`:""}
+ <div class="row" style="margin-top:16px">
+ <button class="btn" ${S.readOnly?"disabled":""} onclick="mark('confirmed')">✓ 确认</button>
+ <button class="btn" ${S.readOnly?"disabled":""} onclick="mark('false_positive')">⚠ 误报</button>
+ <button class="btn" ${S.readOnly?"disabled":""} onclick="mark('ignored')">忽略</button>
+ <button class="btn" ${S.readOnly?"disabled":""} onclick="mark('pending')">待定</button></div>
+ <div class="row" style="margin-top:10px">
+ <button class="btn" ${S.readOnly?"disabled":""} onclick="gateDlg()">报告就绪检查</button>
+ <button class="btn" onclick="exportDlg()">导出报告</button></div></div>`; }
+async function mark(v){ const e=await call("markVerdict",v); if(e) toast(e); }
+async function markReport(v){ const e=await call("markReport",v); if(e) toast(e); }
+function gateDlg(){ showModal(`<h3>报告就绪检查</h3>
+ <p class="dim">门禁按注册表与证据逐项检查（严重度默认中危起、真实性须已确认、证据出处齐全、占位/表达式/宽松线索不得作真实秘密）。全过才写 ready，ready 不能手工设置。</p>
+ <label class="fl">标题（写清受影响对象与影响，裸规则名会被打回）</label>
+ <input type="text" id="gTitle" placeholder="如：生产环境数据库密码硬编码在前端 JS 中">
+ <label class="fl">摘要（写清证据位置、泄露内容与可造成的影响）</label>
+ <textarea id="gSummary"></textarea>
+ <div class="row" style="margin-top:20px;justify-content:flex-end"><button class="btn" onclick="hideModal()">取消</button>
+ <button class="btn pri" onclick="runGate()">检查并写入 ready</button></div>`); }
+async function runGate(){ const r=await call("runGate",$("gTitle").value,$("gSummary").value); if(!r) return;
+ if(r.error){ toast(r.error); return; }
+ const rows=r.checks.filter(c=>!c.pass).map(c=>`<div class="check"><span class="bad">✗</span> [${esc(c.check)}/${esc(c.owner)}] ${esc(c.fix)}</div>`).join("");
+ showModal(r.pass?`<h3 class="ok">门禁全部通过</h3><p>已写入 ready（可提交）。</p>`
+  :`<h3>门禁打回（${r.failed} 项未过，未写 ready）</h3>${rows}<p class="dim" style="margin-top:12px">归属 text=改文本能解决，operator=得人补证据或复核。</p>`);
+ const b=document.createElement("div"); b.className="row"; b.style.cssText="margin-top:20px;justify-content:flex-end";
+ b.innerHTML=`<button class="btn pri" onclick="hideModal()">知道了</button>`; $("modalBox").appendChild(b); }
+function exportDlg(){ showModal(`<h3>${S.showFull?"导出明文报告":"导出打码报告"}</h3>
+ <p>${S.showFull?"「显示完整值」已开启，导出文件将包含完整明文秘密，请妥善保管、勿外发。":"导出默认打码（只留可辨认首尾）。如需完整明文，先打开扫描面板的「显示完整值」再导出。数据库始终明文存储，请妥善保管。"}</p>
+ <label class="fl">格式</label><select id="eFmt"><option value="0">CSV</option><option value="1">JSON</option><option value="2">Markdown</option><option value="3">HTML</option></select>
+ <div class="row" style="margin-top:22px;justify-content:flex-end"><button class="btn" onclick="hideModal()">取消</button>
+ <button class="btn pri" onclick="doExport()">选择目录并导出</button></div>`); }
+async function doExport(){ const fmt=+$("eFmt").value; hideModal(); const r=await call("exportReport",fmt); if(r) toast(r); }
+function taskList(limit){ if(!S.tasks.length) return `<div class="empty">暂无扫描任务。</div>`;
+ return S.tasks.slice(0,limit).map(t=>`<div class="task" onclick="loadTask('${esc(t.id)}','${esc(t.source)}')">
+ <span style="color:${t.status==='completed'?'var(--green)':t.status==='failed'?'var(--red)':'var(--amber)'}">${t.status==='completed'?'✓':t.status==='failed'?'✗':'◷'}</span>
+ <div class="grow"><b>${esc(t.name||t.id)}</b> <span class="pill" style="margin:0">${t.source==='mcp'?'MCP':'本机'}</span><small>${esc(t.created)} · ${esc(t.status)} · ${esc(t.input)}</small></div>
+ <span class="dim">${t.findings} 个发现 ›</span></div>`).join(""); }
+async function openDB(){ const e=await call("openDBDir"); if(e) toast(e); }
+async function copyCfg(){ const el=$("mcpCfg"); el.select();
+ try{ await navigator.clipboard.writeText(el.value); toast("MCP 配置已复制，粘贴到 agent 的 MCP 配置文件即可。"); }
+ catch(e){ document.execCommand("copy"); toast("MCP 配置已复制，粘贴到 agent 的 MCP 配置文件即可。"); } }
+async function loadTask(id,source){ const e=await call("loadTask",id,source); if(e) toast(e); else go("findings"); }
+const MCP_TOOLS=[["analyze","sensitive","按调用方指定路径读取白名单内本地文件/目录，提取原始秘密落库并创建任务"],
+["get_task_status","read",""],["cancel_task","write",""],["list_tasks","read",""],["list_findings","read",""],
+["get_finding","read",""],["get_evidence","sensitive","唯一用途是返回原始 Evidence context/req_url 明文，无元数据模式"],["list_rules","read",""],
+["list_finding_status","read",""],["check_report_gate","read",""],["mark_finding_status","write",""]];
+function render(){ if(!S) return; const m=$("main");
+ if(page==="home"){ m.innerHTML=`<div class="hero"><img src="__BANNER__" alt=""></div>
+  ${statsCards()}${scanPanel("快速扫描")}
+  <div class="grid2"><div class="panel"><h3>扫描任务<small><a href="#" onclick="go('history');return false" style="color:#7db4ff">查看全部 →</a></small></h3>${taskList(4)}</div>
+  <div class="panel"><h3>发现结果<small>共 ${S.findings.length} 条</small></h3>${findingRows(S.findings.slice(0,5))}</div></div>
+  <div class="grid2"><div class="panel"><h3>最近动态</h3>${S.tasks.length?`<div class="timeline">${S.tasks.slice(0,4).map(t=>`<div><time>${esc(t.created)}</time>${t.status==='completed'?'完成':esc(t.status)}扫描任务 ${esc(t.name||t.id)}，${t.findings} 个发现</div>`).join("")}</div>`:`<div class="empty">暂无动态。</div>`}</div>
+  <div class="panel"><h3>MCP 服务状态<small><a href="#" onclick="go('mcp');return false" style="color:#7db4ff">查看详情 ↗</a></small></h3>
+  <p><span class="dot"></span><b class="ok">工具已就绪</b></p><p class="dim" style="margin:6px 0 14px">MCP Server 由 AI Agent 以 cormorant.exe mcp 拉起（stdio）；GUI 不常驻监听。MCP 任务已合并到概览/历史（只读查看）。共 ${MCP_TOOLS.length} 个工具，分级见 MCP 页。</p>
+  ${["findings","evidence","history","search","stats"].map(x=>`<span class="pill"><b>✓</b> ${x}</span>`).join("")}</div></div>`; }
+ else if(page==="scan"){ m.innerHTML=`<h2>扫描任务</h2>${statsCards()}${scanPanel("扫描")}
+  <div class="gridScan"><div class="panel"><h3>发现结果<small>共 ${S.findings.length} 条</small></h3>${findingRows(S.findings)}</div>${detailPanel()}</div>`; }
+ else if(page==="findings"){ const f=S.filter; m.innerHTML=`<h2>发现结果</h2>
+  <div class="panel"><div class="row">
+  <input type="text" id="fSearch" class="grow" placeholder="搜索原始值、类型、出处…" value="${esc(f.search)}" oninput="setFilter()">
+  <select id="fTier" onchange="setFilter()">${["全部级别","A 结构型","B 上下文","C 线索"].map((x,i)=>`<option value="${i}" ${f.tier===i?"selected":""}>${x}</option>`).join("")}</select>
+  <select id="fConf" onchange="setFilter()">${["全部置信度","≥60","≥80","≥90"].map((x,i)=>`<option value="${i}" ${f.conf===i?"selected":""}>${x}</option>`).join("")}</select>
+  <select id="fVerdict" onchange="setFilter()">${["全部真实性","待裁决","已确认","误报","忽略"].map((x,i)=>`<option value="${i}" ${f.verdict===i?"selected":""}>${x}</option>`).join("")}</select>
+  <select id="fReport" onchange="setFilter()">${["全部报告状态","未入报告","可提交(ready)","已提交","已接受","已拒绝","重复"].map((x,i)=>`<option value="${i}" ${f.report===i?"selected":""}>${x}</option>`).join("")}</select></div>
+  <div class="row" style="margin-top:12px"><label class="chk"><input type="checkbox" id="hideT" ${f.hideT?"checked":""} onchange="setFilter()">隐藏待确认(C类)</label>
+  <label class="chk"><input type="checkbox" id="hideP" ${f.hideP?"checked":""} onchange="setFilter()">隐藏占位示例</label>
+  <span class="dim">标记选中行：</span>
+  ${[["confirmed","确认"],["false_positive","误报"],["ignored","忽略"],["pending","待定"]].map(x=>`<button class="btn" ${S.readOnly?"disabled":""} onclick="mark('${x[0]}')">${x[1]}</button>`).join("")}
+  ${[["submitted","已提交"],["accepted","已接受"],["rejected","已拒绝"],["duplicate","重复"],["none","报告重置"]].map(x=>`<button class="btn" ${S.readOnly?"disabled":""} onclick="markReport('${x[0]}')">${x[1]}</button>`).join("")}
+  ${S.readOnly?`<span class="dim">MCP 只读，标记已禁用</span>`:""}
+  </div><div class="status">${esc(S.status)}</div></div>
+  <div class="gridScan"><div class="panel"><h3>结果列表<small>共 ${S.findings.length} 条</small></h3>${findingRows(S.findings)}</div>${detailPanel()}</div>`; }
+ else if(page==="report"){ m.innerHTML=`<h2>报告导出</h2>${statsCards()}
+  <div class="gridScan"><div class="panel"><h3>发现结果<small>选中一条后做门禁检查或导出</small></h3>${findingRows(S.findings)}</div>${detailPanel()}</div>
+  <div class="panel"><h3>导出说明</h3><p class="dim">导出按当前筛选条件生成 CSV / JSON / Markdown / HTML，默认打码；「显示完整值」开启时导出完整明文，导出前有确认。报告 ready 只能由门禁全过后写入，不能手工设置；中危以下不进可交集合。</p>
+  <div class="row" style="margin-top:14px"><button class="btn pri" onclick="exportDlg()">导出报告</button>
+  <button class="btn" ${S.readOnly?"disabled":""} onclick="gateDlg()">报告就绪检查</button></div></div>`; }
+ else if(page==="history"){ m.innerHTML=`<h2>历史记录</h2><div class="panel"><h3>最近扫描任务<small>本机与 MCP 独立库合并展示（MCP 只读），点击载入结果；刷新可看到 MCP 新任务</small></h3>${taskList(40)}${S.mcpDbNote?`<p class="dim" style="margin-top:10px">${esc(S.mcpDbNote)}</p>`:""}</div>`; }
+ else if(page==="mcp"){ const cfg=JSON.stringify({mcpServers:{cormorant:{command:S.mcpPath,args:["mcp","--mcp-profile=standard","--allow-read-root","C:\\Users\\你的用户名\\Desktop"]}}},null,2);
+  m.innerHTML=`<h2>MCP 工具</h2>
+  <div class="panel"><h3>服务状态</h3><p><span class="dot" style="background:${S.mcpFound?"var(--green)":"var(--amber)"}"></span><b class="${S.mcpFound?"ok":""}">${S.mcpFound?"工具已就绪":"未定位到自身 exe 路径"}</b></p>
+  <p class="dim" style="margin-top:6px">MCP Server 是 stdio 进程，由 AI Agent 按配置以 cormorant.exe mcp 拉起，GUI 内不常驻监听，没有网络地址，配的是本地 exe 路径加 mcp 子命令。${S.mcpFound?"":"未能定位自身路径，请把配置里的 command 改成 cormorant.exe 的实际路径。"}</p>
+  <dl class="kv" style="margin-top:14px"><dt>程序路径</dt><dd class="mono">${esc(S.mcpPath)}</dd>
+  <dt>MCP 数据库</dt><dd class="mono">${esc(S.mcpDbPath||"（无法确定默认路径）")}</dd>
+  <dt>只读查看</dt><dd>${S.mcpDbReadable?"可读：概览/历史已合并展示 MCP 任务，点击只读载入结果与双状态，导出可用，标记与门禁禁用。":"暂不可读或不存在。"}</dd></dl>
+  <p class="dim" style="margin-top:8px">${esc(S.mcpDbNote||"")} GUI 只自动识别默认 mcp.db 路径；若 MCP 配置了自定义 --db，GUI 不知道该路径，不会展示其任务。MCP 仍独立写入自己的库，GUI 不写该库。</p></div>
+  <div class="panel"><h3>配给 Agent<small>复制后粘贴到 agent 的 MCP 配置文件</small></h3>
+  <textarea id="mcpCfg" readonly style="width:100%;min-height:130px" class="mono">${esc(cfg)}</textarea>
+  <div class="row" style="margin-top:12px"><button class="btn pri" onclick="copyCfg()">复制配置 JSON</button>
+  <span class="dim">profile 可改 readonly（只读）/ standard（默认）/ full（含敏感工具）</span></div>
+  <div class="dim" style="margin-top:14px;line-height:1.9">步骤：1. 点「复制配置 JSON」；2. 打开你的 agent 的 MCP 配置（如 WorkBuddy / CodeBuddy / Trae 的 MCP 设置）；3. 把 cormorant 这一段合并进 mcpServers，并把 --allow-read-root 后面的占位路径改成你的真实工作区目录（盘符绝对路径，Agent 用 paths 扫本地文件必须落在该目录内；可重复添加多个；纯内联 inputs 不需要）；4. 重启或刷新 agent，工具列表出现 analyze、list_findings 等即配好。</div></div>
+  <div class="panel"><h3>工具分级（${MCP_TOOLS.length} 个）</h3>
+  <table><thead><tr><th>工具</th><th>等级</th><th>说明</th></tr></thead><tbody>
+  ${MCP_TOOLS.map(t=>`<tr style="cursor:default"><td class="mono"><span class="dot" style="background:${t[1]==='sensitive'?'var(--red)':t[1]==='write'?'var(--amber)':'var(--blue)'}"></span>${t[0]}</td><td><span class="pill" style="margin:0;color:${t[1]==='sensitive'?'#ff8f88':t[1]==='write'?'var(--amber)':'#7db4ff'}">${t[1]}</span></td><td class="dim">${esc(t[2])}</td></tr>`).join("")}
+  </tbody></table></div>`; }
+ else { const g=S.settings; const tog=(k,label,desc)=>`<div class="row" style="padding:11px 0;border-bottom:1px solid #12203a">
+   <label class="chk" style="margin:0"><input type="checkbox" ${g[k]?"checked":""} onchange="call('setSetting','${k}',this.checked)"><b>${label}</b></label>
+   <span class="dim">${desc}</span></div>`;
+  m.innerHTML=`<h2>设置</h2>
+  <div class="panel"><h3>显示与扫描默认<small>改动立即生效并保存，下次打开沿用</small></h3>
+  ${tog("showFull","默认显示完整值","关：列表、详情、导出默认打码，只留可辨认首尾；开：完整明文")}
+  ${tog("hideTierC","默认隐藏待确认(C类)","C 类宽松线索默认不进结果列表")}
+  ${tog("hidePlacehold","默认隐藏占位示例","example、test123456 等占位值默认隐藏")}
+  ${tog("excludeEnv","扫描默认排除 .env","关：目录扫描纳入 .env 并明文落库；开：跳过 .env")}
+  ${tog("includeHidden","扫描默认包含隐藏目录","关：隐藏目录跳过（.github/.aws/.npmrc 除外）")}
+  </div>
+  <div class="panel"><h3>数据</h3><dl class="kv">
+  <dt>数据库</dt><dd class="mono">${esc(S.dbPath)}</dd>
+  <dt>数据模型</dt><dd>数据库始终明文存储原始值，数据库文件请妥善保管、勿外发。设置保存在数据库同目录 gui-settings.json。</dd></dl>
+  <div class="row" style="margin-top:14px"><button class="btn" onclick="openDB()">打开数据库目录</button></div></div>
+  <div class="panel"><h3>关于</h3><dl class="kv">
+  <dt>版本</dt><dd>v${esc(S.version)}</dd>
+  <dt>平台</dt><dd>Windows 11；界面由系统 WebView2 Runtime 渲染，全部资源本地内嵌，不联网加载。</dd></dl></div>`; }
+ const p=$("paths"); if(p&&document.activeElement!==p) p.value=S.paths;
+}
+nav();
+if(window.__initial) window.__push(window.__initial);
+</script></body></html>
