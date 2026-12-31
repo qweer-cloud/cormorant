@@ -34,8 +34,6 @@
 - **SmartScreen**：exe 未做代码签名，Windows 可能弹「Windows 已保护你的电脑 / 未知发布者」。核对下载来源和 Release 页公布的 SHA256 一致后，点「更多信息 → 仍要运行」。哈希对不上就不要运行。
 - **WebView2**：GUI 用系统 WebView2 Runtime 渲染（Windows 11 自带），界面资源全部本地内嵌、不联网加载。Runtime 缺失时 GUI 会明确报错；CLI 和 MCP 不依赖它。
 
-> 单 exe 以 GUI 子系统编译：双击无控制台黑框，CLI/MCP 自动接回父终端输出。代价是从终端启动时 shell 不等待进程结束，退出码不能立即用 `$LASTEXITCODE` 读；需要等结果时用 `Start-Process -Wait` 或把输出重定向到文件。
-
 ## 核心功能
 
 - **输入**：流式 HAR（逐条 entry 解析，拆请求 URL/头/体、响应头/体，base64/gzip 响应体自动解码，坏 entry 跳过并告警）、文件、目录递归、标准输入、内联文本。
@@ -116,13 +114,9 @@ MCP 客户端配置示例（路径改成你的实际路径）：
 - MCP 用独立 `mcp.db`（默认 `%LOCALAPPDATA%\Cormorant\mcp\mcp.db`），与 GUI/CLI 的 `cormorant.db` 物理隔离；GUI 可只读合并查看 MCP 任务。同一时间只允许一个 MCP 实例，第二个会立即退出并在 stderr 报持锁实例信息。
 - 客户端只报 `Connection closed` 时，先看 exe 同目录的 `cormorant-mcp.log`（`--log <path>` 改位置，`--log=off` 关闭）。
 
-## 和同类工具的差异（诚实版）
+## 已知限制
 
-- **HaE**（Burp 插件，仍在维护）：强在响应包实时高亮。Cormorant 是独立程序，做离线 HAR 批量扫 + 本地校验 + 可解释去重，不依赖 Burp、不拖慢宿主；代价是没有实时流量入口。
-- **gitleaks / TruffleHog**：面向代码仓库与 git 历史，规则覆盖远比 Cormorant 广（Cormorant 只有 20 条规则，不追全覆盖）。Cormorant 面向抓包流量与响应体，带中国语境校验（身份证、统一社会信用代码、GBK）和端点提取。
-- **HAR 清洗类工具**（把 HAR 洗干净再分享）：Cormorant 定位相反，是本地证据提取，数据库保留原始证据、显示层默认打码。
-
-没有做过与同类工具在同一真实数据集上的公开对比基准，不声称准确率优于谁。已知限制：仅 Windows 11；无自定义规则文件（规划中）；packer 混淆 JS 与 source map 静态解包未做；动态前缀只能标 `EXPR` 占位，不能还原真实 basePath。
+仅 Windows 11；无自定义规则文件（规划中）；packer 混淆 JS 与 source map 静态解包未做；动态前缀只能标 `EXPR` 占位，不能还原真实 basePath。
 
 ## 隐私与保管风险（重要）
 
@@ -153,6 +147,10 @@ CLI 输出末尾打印 `results_db:` 落库路径（JSON 为 `results_db` 字段
 
 **能自定义规则吗？**
 当前不能，20 条内置规则固定。自定义规则文件在规划中，未实现前不要按有此功能预期使用。
+
+## 免责声明
+
+本工具仅供已获授权的安全测试、教学研究与自有系统自查使用，请勿用于非法用途。使用者因滥用本工具造成的任何后果自行承担，与作者无关。
 
 ## 许可证
 

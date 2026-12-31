@@ -34,8 +34,6 @@ Expect about 6 findings (email, mobile number, Authorization credential, hardcod
 - **SmartScreen**: the exe is not code-signed, so Windows may show "Windows protected your PC / unknown publisher". After verifying the download source and the SHA256 published on the release page, click "More info → Run anyway". If the hash does not match, do not run it.
 - **WebView2**: the GUI renders with the system WebView2 Runtime (bundled with Windows 11); all UI assets are embedded locally, nothing is loaded over the network. If the runtime is missing the GUI fails with an explicit error; CLI and MCP do not need it.
 
-> The single exe is built for the GUI subsystem: double-clicking shows no console window, and CLI/MCP modes reattach to the parent terminal. The tradeoff: when launched from a terminal the shell does not wait, so the exit code is not immediately readable via `$LASTEXITCODE`; use `Start-Process -Wait` or redirect output to a file when you need to wait.
-
 ## Features
 
 - **Inputs**: streaming HAR (per-entry parsing; request URL/headers/body and response headers/body split out; base64/gzip bodies auto-decoded; bad entries skipped with warnings), files, recursive directories, stdin, inline text.
@@ -116,13 +114,9 @@ Client config example (adjust paths to yours):
 - MCP uses its own `mcp.db` (default `%LOCALAPPDATA%\Cormorant\mcp\mcp.db`), physically separate from the GUI/CLI `cormorant.db`; the GUI can view MCP tasks read-only. Only one MCP instance may run at a time; a second exits immediately and reports the lock holder on stderr.
 - If the client only says `Connection closed`, check `cormorant-mcp.log` next to the exe (`--log <path>` to relocate, `--log=off` to disable).
 
-## How it differs (honest version)
+## Known limits
 
-- **HaE** (Burp extension, actively maintained): strong at real-time response highlighting. Cormorant is a standalone program for offline HAR batch scanning with local validators and explainable dedup; it does not depend on or slow down Burp — at the cost of having no live-traffic entry point.
-- **gitleaks / TruffleHog**: built for code repositories and git history, with far broader rule coverage (Cormorant has 20 rules and does not chase full coverage). Cormorant targets captured traffic and response bodies, with Chinese-context validators (ID card, USCC, GBK) and endpoint extraction.
-- **HAR-sanitizing tools** (wash a HAR before sharing): opposite positioning. Cormorant is local evidence extraction — raw evidence kept in the database, masked at display time.
-
-No public head-to-head benchmark against other tools on a shared real dataset exists, and no accuracy superiority is claimed. Known limits: Windows 11 only; no custom rule files yet (planned); packer-obfuscated JS and source-map unpacking not implemented; dynamic prefixes remain `EXPR` placeholders, real base paths are not inferred.
+Windows 11 only; no custom rule files yet (planned); packer-obfuscated JS and source-map unpacking not implemented; dynamic prefixes remain `EXPR` placeholders, real base paths are not inferred.
 
 ## Privacy & custody risk (important)
 
@@ -153,6 +147,10 @@ No — Windows 11 only for now. On non-Windows the MCP server refuses to start (
 
 **Custom rules?**
 Not yet; the 20 built-in rules are fixed. Custom rule files are planned but not implemented.
+
+## Disclaimer
+
+This tool is for authorized security testing, teaching and research, and checking systems you own. Do not use it for unlawful purposes. Any consequences of misuse are the user's sole responsibility and have nothing to do with the author.
 
 ## License
 
