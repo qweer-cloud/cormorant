@@ -16,7 +16,7 @@ import (
 func TestScanUsesSecretProviderAndFailsClosed(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CORMORANT_SECRET_DIR", dir)
-	har := filepath.Join("..", "..", "testdata", "sample.har")
+	har := requireSample(t, filepath.Join("..", "..", "testdata", "sample.har"))
 	if _, err := gui.Scan([]string{har}, gui.ScanOptions{}); err != nil {
 		t.Fatalf("首次扫描应创建密钥并成功: %v", err)
 	}

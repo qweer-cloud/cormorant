@@ -15,6 +15,18 @@ func runCLI(args ...string) (int, string, string) {
 	return code, out.String(), errBuf.String()
 }
 
+// requireSample 样本文件缺失时跳过测试（clone 未带 testdata 时不报错）；
+// 样本存在但内容不对仍由各测试断言失败。
+func requireSample(t testing.TB, path string) string {
+	t.Helper()
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		t.Skipf("缺少 testdata 样本 %s，跳过", path)
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestScanFailOnFinding(t *testing.T) {
 	code, out, _ := runCLI("scan", "--show-full-values", "--text", "联系 13912345678")
 	if code != 0 || !strings.Contains(out, "手机号") {
@@ -33,7 +45,7 @@ func TestScanFailOnFinding(t *testing.T) {
 func TestScanMarkdownOutputAutoByExtension(t *testing.T) {
 	dir := t.TempDir()
 	outFile := filepath.Join(dir, "report.md")
-	code, _, errOut := runCLI("scan", "--show-full-values", filepath.Join("..", "..", "testdata", "pos"), "-o", outFile)
+	code, _, errOut := runCLI("scan", "--show-full-values", requireSample(t, filepath.Join("..", "..", "testdata", "pos")), "-o", outFile)
 	if code != 0 {
 		t.Fatalf("scan 失败: code=%d err=%s", code, errOut)
 	}
@@ -76,7 +88,7 @@ func TestScanFormatFlag(t *testing.T) {
 func TestScanHTMLOutputAutoByExtension(t *testing.T) {
 	dir := t.TempDir()
 	outFile := filepath.Join(dir, "report.html")
-	code, _, errOut := runCLI("scan", "--show-full-values", filepath.Join("..", "..", "testdata", "sample.har"), "-o", outFile)
+	code, _, errOut := runCLI("scan", "--show-full-values", requireSample(t, filepath.Join("..", "..", "testdata", "sample.har")), "-o", outFile)
 	if code != 0 {
 		t.Fatalf("scan 失败: code=%d err=%s", code, errOut)
 	}

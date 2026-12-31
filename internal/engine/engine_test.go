@@ -284,6 +284,7 @@ func TestTestdataDirs(t *testing.T) {
 	eng := newTestEngine(rule.All(), opt)
 
 	scanDir := func(dir string) []*engine.Finding {
+		requireSample(t, dir)
 		col := newTestCollector(opt)
 		entries, err := os.ReadDir(dir)
 		if err != nil {

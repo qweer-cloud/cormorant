@@ -18,6 +18,9 @@ func TestGUIExportPipelineRawFirst(t *testing.T) {
 	t.Setenv("CORMORANT_SECRET_DIR", filepath.Join(dir, "sec"))
 	t.Setenv("CORMORANT_DB", filepath.Join(dir, "export.db"))
 	har := filepath.Join("..", "..", "testdata", "sample.har")
+	if _, err := os.Stat(har); os.IsNotExist(err) {
+		t.Skipf("缺少 testdata 样本 %s，跳过", har)
+	}
 	rep, err := Scan([]string{har}, ScanOptions{})
 	if err != nil {
 		t.Fatalf("Scan: %v", err)

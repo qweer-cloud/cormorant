@@ -111,7 +111,7 @@ func TestCLITextByteOffsetAndNoHTTP(t *testing.T) {
 // TestCLIStdinHARPreservesHTTP stdin 解析 HAR：片段来源语义经 app.TextInput →
 // Service → 引擎 → 报告完整保留（HTTP 字段齐全，不伪造 byte_offset）。
 func TestCLIStdinHARPreservesHTTP(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "sample.har"))
+	data, err := os.ReadFile(requireSample(t, filepath.Join("..", "..", "testdata", "sample.har")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestCLIStdinHARPreservesHTTP(t *testing.T) {
 // TestCLIJSONSQLiteHistoryConsistency 同一 HAR 扫描：CLI JSON 报告、SQLite FindingDTO/
 // Evidence、Runtime 历史重建视图三者统计与 HTTP 语义一致。
 func TestCLIJSONSQLiteHistoryConsistency(t *testing.T) {
-	har := filepath.Join("..", "..", "testdata", "sample.har")
+	har := requireSample(t, filepath.Join("..", "..", "testdata", "sample.har"))
 	code, out, errOut := runCLI("scan", "--show-full-values", har, "--format", "json")
 	if code != 0 {
 		t.Fatalf("CLI 扫描失败: code=%d stderr=%s", code, errOut)

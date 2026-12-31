@@ -29,12 +29,26 @@ func openRuntime(t *testing.T) (*app.Runtime, string) {
 	return rt, dir
 }
 
-func harPath() string { return filepath.Join("..", "..", "testdata", "sample.har") }
+// requireSample 样本文件缺失时跳过测试（clone 未带 testdata 时不报错）；
+// 样本存在但内容不对仍由各测试断言失败。
+func requireSample(t testing.TB, path string) string {
+	t.Helper()
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		t.Skipf("缺少 testdata 样本 %s，跳过", path)
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func harPath(t testing.TB) string {
+	return requireSample(t, filepath.Join("..", "..", "testdata", "sample.har"))
+}
 
 func TestRunScanPersistsFindingsEvidenceFingerprints(t *testing.T) {
 	rt, _ := openRuntime(t)
 	ctx := context.Background()
-	res, err := rt.RunScan(ctx, app.ScanRequest{Name: "persist-test", InputPaths: []string{harPath()}})
+	res, err := rt.RunScan(ctx, app.ScanRequest{Name: "persist-test", InputPaths: []string{harPath(t)}})
 	if err != nil {
 		t.Fatalf("RunScan: %v", err)
 	}
@@ -312,11 +326,11 @@ func TestRestartRecoveryMarksRunningInterrupted(t *testing.T) {
 func TestScanConsistentBetweenEntryPoints(t *testing.T) {
 	rt, _ := openRuntime(t)
 	ctx := context.Background()
-	res1, err := rt.RunScan(ctx, app.ScanRequest{Name: "a", InputPaths: []string{harPath()}})
+	res1, err := rt.RunScan(ctx, app.ScanRequest{Name: "a", InputPaths: []string{harPath(t)}})
 	if err != nil {
 		t.Fatalf("RunScan: %v", err)
 	}
-	res2, err := rt.RunScan(ctx, app.ScanRequest{Name: "b", InputPaths: []string{harPath()}})
+	res2, err := rt.RunScan(ctx, app.ScanRequest{Name: "b", InputPaths: []string{harPath(t)}})
 	if err != nil {
 		t.Fatalf("RunScan 2: %v", err)
 	}
@@ -344,7 +358,7 @@ func TestScanConsistentBetweenEntryPoints(t *testing.T) {
 func TestTaskReportPersistedHistoryView(t *testing.T) {
 	rt, _ := openRuntime(t)
 	ctx := context.Background()
-	res, err := rt.RunScan(ctx, app.ScanRequest{Name: "history-view", InputPaths: []string{harPath()}})
+	res, err := rt.RunScan(ctx, app.ScanRequest{Name: "history-view", InputPaths: []string{harPath(t)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +435,7 @@ func TestTaskReportPersistedHistoryView(t *testing.T) {
 func TestHTTPEvidenceSemanticsPersisted(t *testing.T) {
 	rt, _ := openRuntime(t)
 	ctx := context.Background()
-	res, err := rt.RunScan(ctx, app.ScanRequest{Name: "http-evidence", InputPaths: []string{harPath()}})
+	res, err := rt.RunScan(ctx, app.ScanRequest{Name: "http-evidence", InputPaths: []string{harPath(t)}})
 	if err != nil {
 		t.Fatalf("RunScan: %v", err)
 	}

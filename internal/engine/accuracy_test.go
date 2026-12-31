@@ -12,10 +12,23 @@ import (
 	"cormorant/internal/rule"
 )
 
+// requireSample 样本文件缺失时跳过测试（clone 未带 testdata 时不报错）；
+// 样本存在但内容不对仍由各测试断言失败。
+func requireSample(t testing.TB, path string) string {
+	t.Helper()
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		t.Skipf("缺少 testdata 样本 %s，跳过", path)
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // loadLabeled 读取按规则分类的认证集；样本之间用 "# SAMPLE" 分隔，支持 PEM 等多行样本。
 func loadLabeled(t testing.TB, kind string) map[string][]string {
 	t.Helper()
 	root := filepath.Join("..", "..", "testdata", "labeled", kind)
+	requireSample(t, root)
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		t.Fatalf("读取认证集 %s 失败: %v", kind, err)

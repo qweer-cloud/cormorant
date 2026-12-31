@@ -11,8 +11,20 @@ import (
 	"cormorant/internal/gui"
 )
 
+// requireSample 样本文件缺失时跳过测试（clone 未带 testdata 时不报错）；
+// 样本存在但内容不对仍由各测试断言失败。
+func requireSample(t testing.TB, path string) string {
+	t.Helper()
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		t.Skipf("缺少 testdata 样本 %s，跳过", path)
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestScanSampleHAR(t *testing.T) {
-	rep, err := gui.Scan([]string{filepath.Join("..", "..", "testdata", "sample.har")}, gui.ScanOptions{})
+	rep, err := gui.Scan([]string{requireSample(t, filepath.Join("..", "..", "testdata", "sample.har"))}, gui.ScanOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +45,7 @@ func TestExportCSV(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CORMORANT_SECRET_DIR", filepath.Join(dir, "sec"))
 	t.Setenv("CORMORANT_DB", filepath.Join(dir, "gui-csv.db"))
-	rep, err := gui.Scan([]string{filepath.Join("..", "..", "testdata", "pos")}, gui.ScanOptions{})
+	rep, err := gui.Scan([]string{requireSample(t, filepath.Join("..", "..", "testdata", "pos"))}, gui.ScanOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ import (
 // 与 CLI 对相同输入产生一致的 Finding（规则/指纹/掩码值/次数/出处/统计），
 // 且任务/发现/证据已持久化到 SQLite 历史。
 func TestGUIScanThroughServiceConsistentWithCLI(t *testing.T) {
-	har := filepath.Join("..", "..", "testdata", "sample.har")
+	har := requireSample(t, filepath.Join("..", "..", "testdata", "sample.har"))
 	guiRep, err := gui.Scan([]string{har}, gui.ScanOptions{})
 	if err != nil {
 		t.Fatalf("gui.Scan: %v", err)

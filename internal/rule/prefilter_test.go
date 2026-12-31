@@ -18,6 +18,9 @@ func TestPrefilterNeverDropsRuleMatch(t *testing.T) {
 	for _, kind := range []string{"pos", "neg"} {
 		dir := filepath.Join(root, kind)
 		entries, err := os.ReadDir(dir)
+		if os.IsNotExist(err) {
+			t.Skipf("缺少 testdata 样本 %s，跳过", dir)
+		}
 		if err != nil {
 			t.Fatalf("读取认证集 %s: %v", dir, err)
 		}

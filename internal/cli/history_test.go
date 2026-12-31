@@ -149,7 +149,7 @@ func TestCLIErrorPaths(t *testing.T) {
 
 // TestCLIScanResultMatchesApp 经 CLI 与直接调用 app 运行时扫描同一样例产生一致结果。
 func TestCLIScanResultMatchesApp(t *testing.T) {
-	har := filepath.Join("..", "..", "testdata", "sample.har")
+	har := requireSample(t, filepath.Join("..", "..", "testdata", "sample.har"))
 	code, out, errOut := runCLI("scan", "--show-full-values", har, "--format", "json")
 	if code != 0 {
 		t.Fatalf("CLI 扫描失败: code=%d stderr=%s", code, errOut)
