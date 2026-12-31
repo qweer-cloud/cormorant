@@ -55,8 +55,9 @@ func TestFeedback20261229(t *testing.T) {
 	}
 	for _, it := range items {
 		m := it.(map[string]any)
-		if m["value"] != nil {
-			t.Fatalf("q 过滤不应放行 raw value: %v", m)
+		// js_api_endpoint 非敏感默认可见；q 不得放行敏感规则 raw。
+		if m["rule_id"] != "js_api_endpoint" && m["value"] != nil {
+			t.Fatalf("q 过滤不应放行敏感 raw value: %v", m)
 		}
 	}
 	lf = e.callOK("list_findings", map[string]any{"task_id": tid, "q": "不存在的关键词zzz", "limit": 50})

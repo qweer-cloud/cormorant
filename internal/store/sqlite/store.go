@@ -332,7 +332,7 @@ func (s *Store) init(ctx context.Context) error {
 		return err
 	}
 
-	if err := migrate(ctx, conn); err != nil {
+	if err := migrate(ctx, conn, s.OwnsWriterLease()); err != nil {
 		return err
 	}
 	if err := foreignKeyCheck(ctx, conn); err != nil {
@@ -816,6 +816,9 @@ func (u *unit) Audit() domain.AuditEventRepository { return auditRepo{u} }
 
 // Registry 返回跨任务注册表仓储。
 func (u *unit) Registry() domain.RegistryRepository { return registryRepo{u} }
+
+// Targets 返回目标登记仓储。
+func (u *unit) Targets() domain.TargetRepository { return targetRepo{u} }
 
 // Commit 提交事务（COMMIT）。
 //

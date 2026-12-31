@@ -68,6 +68,7 @@ type mcpCLIOptions struct {
 	auditLog         string
 	auditMaxBytes    int64
 	auditKeepFiles   int
+	target           string
 }
 
 func parseMCPFlags(args []string) (*mcpCLIOptions, error) {
@@ -90,6 +91,7 @@ func parseMCPFlags(args []string) (*mcpCLIOptions, error) {
 	fs.BoolVar(&opt.hideTentative, "hide-tentative", false, "引擎是否丢弃 C 类低置信线索")
 	fs.BoolVar(&opt.noContext, "no-context", false, "引擎是否不生成上下文片段")
 	fs.StringVar(&opt.auditLog, "audit-log", "", "自定义审计日志 JSONL 路径（默认 <dbDir>/audit/mcp-audit.jsonl）")
+	fs.StringVar(&opt.target, "target", "", "预绑目标域名（子域名归一到主域名）；多对话各绑各的目标共用同一 mcp.db 按 target 分区")
 	fs.Int64Var(&opt.auditMaxBytes, "audit-max-bytes", defaultAuditMaxBytes, "审计活跃文件大小上限（65536-1073741824 字节）")
 	fs.IntVar(&opt.auditKeepFiles, "audit-keep-files", 3, "保留的归档审计文件数量上限（1-2000）")
 
@@ -227,7 +229,9 @@ func RunMain(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer)
 
 	opt, err := parseMCPFlags(args)
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(stderr, "用法: cormorant mcp [--db <dir>\\mcp.db]（不同客户端/版本并行调试时各用不同目录的 mcp.db，避免单实例锁互斥） [--allow-read-root <dir>]... [--allow-raw-values] [--allow-raw-evidence] [--read-only] [--mcp-profile readonly|standard|full] [--max-running 1-64] [--audit-log <path>]")
+		fmt.Fprintln(stderr, "用法: cormorant mcp [--db <dir>\\mcp.db] [--target <域名>] [--allow-read-root <dir>]... [--allow-raw-values] [--allow-raw-evidence] [--read-only] [--mcp-profile readonly|standard|full] [--max-running 1-64] [--audit-log <path>]")
+		fmt.Fprintln(stderr, "多实例：多个对话可同时挂同一 mcp.db，按 target 分区（开工 set_target 或 --target 预绑）；--db 自定义目录须为专用目录，DACL 只允许当前用户/SYSTEM/Administrators（库含明文，Administrators 可读），已有普通目录会被拒，可改用尚不存在的专用子目录（程序自动建并加固）或按报错 SID 用 icacls 修。")
+		fmt.Fprintln(stderr, "raw 开关：--allow-raw-values 放行敏感规则原始 value/meta（非敏感端点默认可见）；--allow-raw-evidence 放行 get_evidence 原始 context/req_url。两者独立，默认都关。")
 		return 0
 	}
 	if err != nil {
@@ -330,7 +334,7 @@ func RunMain(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer)
 		if err := checkCustomDirSecurity(dbDir); err != nil {
 			// 默认路径的专用目录（.../Cormorant/mcp）首次由旧版建过时 DACL 已受保护；
 			// 校验不合规即拒绝并提示改用专用目录，绝不静默改写已有目录 DACL。
-			diagf("拒绝启动：数据库父目录已存在且安全校验不合规，请改用专用目录: %v", err)
+			diagf("拒绝启动：数据库父目录已存在且安全校验不合规: %v。修法二选一：改用尚不存在的专用子目录（程序自动建并加固）；或 icacls \"%s\" /inheritance:r /grant:r \"%%USERNAME%%:(OI)(CI)F\" \"SYSTEM:(OI)(CI)F\" \"Administrators:(OI)(CI)F\" 后重试（库含明文，Administrators 可读）", err, dbDir)
 			return 1
 		}
 	} else if errors.Is(lerr, os.ErrNotExist) {
@@ -365,31 +369,12 @@ func RunMain(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer)
 		return 1
 	}
 
-	// ---- 步骤 4：获取 LockFileEx 非阻塞单实例锁（app.Open 之前，立即拒绝第二实例） ----
+	// ---- 步骤 4：多实例共库（v0.3.1 去单实例锁）----
+	// 多个对话同时挂同一 mcp.db：SQLite WAL + busy_timeout + 写事务
+	// BEGIN IMMEDIATE 排队，target 字段分区。旧 .instance.lock 残留
+	// 文件不阻塞，仅保留在自扫描排除清单里。
 	lockPath := cleanDBPath + ".instance.lock"
-	instanceLockF, err := acquireInstanceLock(lockPath)
-	if err != nil {
-		if isLockConflictErr(err) {
-			diagf("%s", formatInstanceLockConflict(lockPath, cleanDBPath))
-		} else {
-			diagf("拒绝启动：实例锁文件检查/加固失败: %v", err)
-		}
-		_ = instanceLockF
-		return 1
-	}
-	if werr := writeInstanceLockMeta(instanceLockF, cleanDBPath); werr != nil {
-		diagf("警告：写入实例锁诊断信息失败（不影响运行）: %v", werr)
-	}
-
-	// 自步骤 4 成功起，使用显式关闭函数保证后续任意失败先释放已获取资源。
-	instLockClosed := false
-	releaseInstanceLock := func() {
-		if !instLockClosed && instanceLockF != nil {
-			instLockClosed = true
-			clearInstanceLockMeta(instanceLockF)
-			_ = instanceLockF.Close()
-		}
-	}
+	releaseInstanceLock := func() {}
 
 	// ---- 步骤 5：初始化独立审计目录、.audit.lock 与审计器 ----
 	auditPath := strings.TrimSpace(opt.auditLog)
@@ -535,6 +520,7 @@ func RunMain(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer)
 		QueryTimeout:   opt.queryTimeout,
 		MaxRunning:     opt.maxRunning,
 		Stderr:         stderr,
+		Target:         opt.target,
 	})
 	if err != nil {
 		diagf("拒绝启动：构造 MCP Backend 失败: %v", err)

@@ -28,7 +28,7 @@ import (
 	"cormorant/internal/secretstore"
 )
 
-const Version = "0.3.0"
+const Version = app.Version
 
 func usage(w io.Writer) {
 	fmt.Fprint(w, `Cormorant — 面向抓包流量的敏感信息提取内核（显示默认打码，--show-full-values 显示完整值）
@@ -52,7 +52,8 @@ func usage(w io.Writer) {
   --json                   以 JSON 输出（等价于 --format json）
   --format <类型>          text | table | json | csv | md | html；-o 按扩展名自动识别
                            table = 一行一条的紧凑表格；csv = 统一报告 CSV；html = 单文件离线报告
-  --min-confidence <0-100> 只保留置信度不低于该值的条目
+  --min-confidence <0-100> 只保留置信度不低于该值的条目（裸字面量端点最高 66，
+                           建议阈值 ≤60；70 筛真调用/HAR 高置信接口）
   --hide-tentative         隐藏 C 类低置信线索（内网域名 / 服务器路径 / 堆栈）
   --no-context             不输出命中行上下文
   --show-full-values       显示完整原始值（默认打码：只留可辨认首尾；数据库始终明文存储）
@@ -129,7 +130,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "参数错误: %s 不接受额外参数: %s\n", args[0], safeErrDisplay(args[1]))
 			return 2
 		}
-		fmt.Fprintf(stdout, "cormorant %s\n", Version)
+		fmt.Fprintf(stdout, "cormorant %s\n", app.VersionString())
 		return 0
 	case "help", "--help", "-h":
 		if len(args) > 1 {
@@ -765,6 +766,9 @@ func renderAndOutput(rep *report.Report, a *scanArgs, stdout, stderr io.Writer) 
 			fmt.Fprintf(stderr, "报告已写入 %s（用浏览器打开即可筛选查看）\n", safeLineDisplay(absPath))
 		} else {
 			fmt.Fprintf(stderr, "结果已写入 %s\n", safeLineDisplay(absPath))
+		}
+		if rep.ResultsDB != "" {
+			fmt.Fprintf(stderr, "已写入库 results_db: %s\n", safeLineDisplay(rep.ResultsDB))
 		}
 	} else {
 		if _, err := stdout.Write(buf.Bytes()); err != nil {

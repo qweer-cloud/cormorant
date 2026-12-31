@@ -32,8 +32,19 @@ import (
 	"cormorant/internal/store/sqlite"
 )
 
-// Version 报告版本号（与 CLI/gui 版本号一致）。
-const Version = "0.3.0"
+// Version 报告版本号（单一来源，CLI/GUI/MCP 共用）。每修一版末位加一。
+const Version = "0.3.4"
+
+// BuildTime 构建时间，发布构建经 -ldflags "-X cormorant/internal/app.BuildTime=<RFC3339>" 注入。
+var BuildTime string
+
+// VersionString 版本 + build 时间（未注入时只有版本号）。
+func VersionString() string {
+	if BuildTime == "" {
+		return Version
+	}
+	return Version + " (build " + BuildTime + ")"
+}
 
 // Options 构造 Runtime 的参数。
 type Options struct {

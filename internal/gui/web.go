@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -71,6 +72,7 @@ type stateDTO struct {
 	Filter        filterDTO    `json:"filter"`
 	Settings      guiSettings  `json:"settings"`
 	MCPPath       string       `json:"mcpPath"`
+	DesktopPath   string       `json:"desktopPath"`
 	MCPFound      bool         `json:"mcpFound"`
 	MCPDBPath     string       `json:"mcpDbPath"`
 	MCPDBReadable bool         `json:"mcpDbReadable"`
@@ -117,6 +119,9 @@ func (s *appState) snapshot() stateDTO {
 		Settings: s.settings,
 	}
 	dto.MCPPath, dto.MCPFound = mcpExePath()
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		dto.DesktopPath = filepath.Join(home, "Desktop")
+	}
 	dto.MCPDBPath = s.mcpStatus.Path
 	dto.MCPDBReadable = s.mcpStatus.Readable
 	dto.MCPDBNote = s.mcpStatus.Note

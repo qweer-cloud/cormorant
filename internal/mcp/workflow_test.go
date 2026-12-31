@@ -141,8 +141,11 @@ func TestMCPWorkflow8Steps(t *testing.T) {
 						t.Fatalf("分页 finding_id 重复: %s", id)
 					}
 					seenF[id] = true
-					if fm["value"] != nil || fm["meta"] != nil {
-						t.Fatalf("步骤 3 include_values=false 时 value/meta 必须为 null")
+					// 非敏感规则（如 js_api_endpoint）默认可见；敏感规则仍须 null。
+					nonSensitive := map[string]bool{"js_api_endpoint": true, "server_path": true,
+						"internal_domain": true, "private_ip": true, "oss_url": true, "stack_trace": true}
+					if !nonSensitive[toStr(fm["rule_id"])] && (fm["value"] != nil || fm["meta"] != nil) {
+						t.Fatalf("步骤 3 include_values=false 时敏感规则 value/meta 必须为 null: %v", fm["rule_id"])
 					}
 					allF = append(allF, fm)
 				}
@@ -367,7 +370,7 @@ func TestMCPWorkflow8Steps(t *testing.T) {
 			}
 
 			// list_tasks 能查到本 mcp 库任务并按 CreatedAt DESC 排序
-			lt := e.callOK("list_tasks", map[string]any{"limit": 200})
+			lt := e.callOK("list_tasks", map[string]any{"limit": 200, "target": "*"})
 			ltItems := lt["items"].([]any)
 			if len(ltItems) < 4 {
 				t.Fatalf("list_tasks 应能查到 MCP 库内任务: %d", len(ltItems))

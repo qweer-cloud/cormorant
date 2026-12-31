@@ -13,13 +13,13 @@
 > About these images: rendered in headless Chromium from the same embedded frontend code (`internal/gui/ui.html`) that the real WebView2 window uses, with constructed sample data in the style of `examples/try-me.txt` (fake endpoints, masked fake secrets). They are not Windows screenshots; fonts and window chrome may differ slightly on a real machine.
 
 - Platform: **Windows 11 only** (other systems/versions are not developed)
-- Version: v0.3.0
+- Version: v0.3.4
 - Network: offline by default, no admin rights needed
 - Positioning: offline extraction + findings ledger, **not a vulnerability scanner** — it sends no packets, crawls nothing, and does no unauthenticated replay. Endpoints are candidates; reachability still needs authorized manual verification.
 
 ## Download & quick start
 
-1. Download `cormorant-v0.3.0-windows-amd64.zip` from Releases (use the actual asset name at release time), verify the SHA256, unzip. It contains a single `cormorant.exe`; put it anywhere, no installer.
+1. Download `cormorant-v0.3.4-windows-amd64.zip` from Releases (use the actual asset name at release time), verify the SHA256, unzip. It contains a single `cormorant.exe`; put it anywhere, no installer.
 2. **Double-click `cormorant.exe`** for the GUI; subcommands run the CLI; `cormorant.exe mcp` serves AI agents.
 3. Verify it runs against the bundled fake-secret sample (PowerShell, in the exe directory):
 
@@ -92,7 +92,7 @@ go build -trimpath -ldflags="-H windowsgui" -o cormorant.exe ./cmd/cormorant
 
 ## MCP for AI agents
 
-The same exe provides a local stdio MCP server via the `mcp` subcommand: 11 tools (`analyze`, `get_task_status`, `cancel_task`, `list_tasks`, `list_findings`, `get_finding`, `get_evidence`, `list_rules`, `list_finding_status`, `check_report_gate`, `mark_finding_status`; `--read-only` registers only the 8 query tools). Local static scanning only — no packets, no network probing.
+The same exe provides a local stdio MCP server via the `mcp` subcommand: 14 tools (`set_target`, `list_targets`, `get_context`, `analyze`, `get_task_status`, `cancel_task`, `list_tasks`, `list_findings`, `get_finding`, `get_evidence`, `list_rules`, `list_finding_status`, `check_report_gate`, `mark_finding_status`; `--read-only` registers only the 8 query tools). Local static scanning only — no packets, no network probing.
 
 Client config example (adjust paths to yours):
 

@@ -14,6 +14,8 @@ const EmptyInputWarning = "空/纯空白输入，无可分析内容，已按 0 f
 // CreateTaskRequest 创建扫描任务参数。
 type CreateTaskRequest struct {
 	Name      string
+	Target    string           // 归一化目标分区；空落 unassigned 暂存
+	SessionID string           // 创建方会话（MCP 连接），区分同目标多对话
 	InputType domain.InputType // 空则按 InputPath/InputPaths 推断
 	InputPath string           // 文件/目录/HAR 根路径；text 任务可为空
 	// InputPaths 可选：多根路径（按顺序扫描，任一可为文件/目录/HAR）。非空时优先于
@@ -70,6 +72,8 @@ type Progress struct {
 type TaskSummary struct {
 	ID             domain.TaskID     `json:"id"`
 	Name           string            `json:"name"`
+	Target         string            `json:"target,omitempty"`
+	SessionID      string            `json:"session_id,omitempty"`
 	Status         domain.TaskStatus `json:"status"`
 	InputType      domain.InputType  `json:"input_type"`
 	InputPath      string            `json:"input_path"`
@@ -136,6 +140,8 @@ func taskSummary(r domain.ScanTaskRecord) TaskSummary {
 	return TaskSummary{
 		ID:             r.ID,
 		Name:           r.Name,
+		Target:         r.Target,
+		SessionID:      r.SessionID,
 		Status:         r.Status,
 		InputType:      r.InputType,
 		InputPath:      r.InputPath,

@@ -328,10 +328,10 @@ func TestProbeProtocolToolsListSchemas(t *testing.T) {
 		t.Fatalf("tools/list 解析失败: %v", err)
 	}
 	tools := resp.Result.Tools
-	wantNames := []string{"analyze", "cancel_task", "check_report_gate", "get_evidence", "get_finding",
-		"get_task_status", "list_finding_status", "list_findings", "list_rules", "list_tasks", "mark_finding_status"}
+	wantNames := []string{"analyze", "cancel_task", "check_report_gate", "get_context", "get_evidence", "get_finding",
+		"get_task_status", "list_finding_status", "list_findings", "list_rules", "list_targets", "list_tasks", "mark_finding_status", "set_target"}
 	if len(tools) != len(wantNames) {
-		t.Fatalf("tools/list 数量=%d，期望 11", len(tools))
+		t.Fatalf("tools/list 数量=%d，期望 14", len(tools))
 	}
 	gotNames := make([]string, 0, len(tools))
 	for _, tool := range tools {

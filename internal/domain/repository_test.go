@@ -80,6 +80,7 @@ type fakeStore struct {
 	relations    map[domain.RelationshipID]*domain.Relationship
 	audits       map[domain.AuditEventID]*domain.AuditEvent
 	registry     map[domain.DedupKey]domain.RegistryRecord
+	targets      map[string]domain.TargetRecord
 	committed    bool
 	purged       int
 }
@@ -113,6 +114,31 @@ func (u *fakeUoW) Relationships() domain.RelationshipRepository {
 func (u *fakeUoW) Audit() domain.AuditEventRepository { return auditRepo{u.s} }
 func (u *fakeUoW) Registry() domain.RegistryRepository {
 	return registryRepo{u.s}
+}
+func (u *fakeUoW) Targets() domain.TargetRepository { return targetRepo{u.s} }
+
+type targetRepo struct{ s *fakeStore }
+
+func (r targetRepo) Upsert(_ context.Context, rec domain.TargetRecord) error {
+	if r.s.targets == nil {
+		r.s.targets = map[string]domain.TargetRecord{}
+	}
+	r.s.targets[rec.Name] = rec
+	return nil
+}
+func (r targetRepo) Get(_ context.Context, name string) (*domain.TargetRecord, error) {
+	rec, ok := r.s.targets[name]
+	if !ok {
+		return nil, domain.ErrNotFound
+	}
+	return &rec, nil
+}
+func (r targetRepo) List(_ context.Context) ([]domain.TargetRecord, error) {
+	out := make([]domain.TargetRecord, 0, len(r.s.targets))
+	for _, rec := range r.s.targets {
+		out = append(out, rec)
+	}
+	return out, nil
 }
 
 type registryRepo struct{ s *fakeStore }
@@ -200,6 +226,22 @@ func (r taskRepo) Save(_ context.Context, t *domain.ScanTask) error {
 
 // Delete 实现 task rm 语义（B3 契约唯一入口）：级联 + 双端点关系清理 +
 // 指纹指针置空 + 写 relationship.purged / task.removed 审计（唯一责任方）。
+func (r taskRepo) RetargetUnassigned(_ context.Context, target string) (int, error) {
+	n := 0
+	for id, t := range r.s.tasks {
+		if t.Target() == "" || t.Target() == "unassigned" {
+			rec := t.Record()
+			rec.Target = target
+			nt, err := domain.ScanTaskFromLegacyRecord(rec)
+			if err != nil {
+				return 0, err
+			}
+			r.s.tasks[id] = nt
+			n++
+		}
+	}
+	return n, nil
+}
 func (r taskRepo) Delete(_ context.Context, id domain.TaskID) error {
 	if _, ok := r.s.tasks[id]; !ok {
 		return domain.ErrNotFound
@@ -758,4 +800,8 @@ func TestRelationshipPurgeBothEndpoints(t *testing.T) {
 	if rest, _ := uow.Findings().ListByTask(ctx, taskB.ID()); len(rest) != 1 {
 		t.Error("taskB 的 Finding 不受影响")
 	}
+}
+
+func (r registryRepo) FindingsByKey(_ context.Context, _ domain.DedupKey) ([]domain.FindingID, error) {
+	return nil, nil
 }

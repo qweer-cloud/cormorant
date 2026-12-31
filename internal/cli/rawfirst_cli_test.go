@@ -232,7 +232,7 @@ func TestCLIRawFirstHistoryShowsActualStoredContentAndOtherCommandsWork(t *testi
 		t.Errorf("rules --json 异常: code=%d", code)
 	}
 	code, verOut, _ := runCLI("version")
-	if code != 0 || !strings.Contains(verOut, "0.3.0") {
+	if code != 0 || !strings.Contains(verOut, "0.3.4") {
 		t.Errorf("version 命令异常: code=%d out=%s", code, verOut)
 	}
 }

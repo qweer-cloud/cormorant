@@ -28,6 +28,7 @@ var (
 	_ domain.RelationshipRepository = relRepo{}
 	_ domain.AuditEventRepository   = auditRepo{}
 	_ domain.RegistryRepository     = registryRepo{}
+	_ domain.TargetRepository       = targetRepo{}
 )
 
 // maxListRows 列表查询硬上限（C-19）：无 Limit 或 Limit 超上限时最多
@@ -119,17 +120,22 @@ func (r taskRepo) Create(ctx context.Context, t *domain.ScanTask) error {
 	if err != nil {
 		return err
 	}
+	target := rec.Target
+	if target == "" {
+		target = "unassigned"
+	}
 	return r.u.exec(`
 		INSERT INTO scan_tasks(
 			id,name,status,input_type,input_path,created_at,started_at,finished_at,
 			total_files,scanned_files,total_raw_hits,total_findings,
-			engine_version,rule_set_version,config_snapshot,fail_reason,warnings_json,schema_version
-		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			engine_version,rule_set_version,config_snapshot,fail_reason,warnings_json,schema_version,
+			target,session_id
+		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		string(rec.ID), nullStr(rec.Name), string(rec.Status), string(rec.InputType), nullStr(rec.InputPath),
 		formatTime(rec.CreatedAt), formatTimePtr(rec.StartedAt), formatTimePtr(rec.FinishedAt),
 		rec.TotalFiles, rec.ScannedFiles, rec.TotalRawHits, rec.TotalFindings,
 		rec.EngineVersion, rec.RuleSetVersion, nullStr(rec.ConfigSnapshot), nullStr(rec.FailReason),
-		nullStr(warningsJSON), rec.SchemaVersion,
+		nullStr(warningsJSON), rec.SchemaVersion, target, nullStr(rec.SessionID),
 	)
 }
 
@@ -146,7 +152,8 @@ func (r taskRepo) get(id domain.TaskID) (*domain.ScanTask, error) {
 	row := r.u.queryRow(`
 		SELECT id,name,status,input_type,input_path,created_at,started_at,finished_at,
 		       total_files,scanned_files,total_raw_hits,total_findings,
-		       engine_version,rule_set_version,config_snapshot,fail_reason,warnings_json,schema_version
+		       engine_version,rule_set_version,config_snapshot,fail_reason,warnings_json,schema_version,
+		       COALESCE(target,'unassigned'),COALESCE(session_id,'')
 		FROM scan_tasks WHERE id=?`, string(id))
 	rec, err := scanTask(row)
 	if err != nil {
@@ -162,10 +169,11 @@ func scanTask(row *sql.Row) (domain.ScanTaskRecord, error) {
 		name, inputPath, configSnap, failReason, warnsRaw sql.NullString
 		created, started, finished                        sql.NullString
 		totalFiles, scanned, rawHits, findings, schemaVer int
+		target, sessionID                                 string
 	)
 	err := row.Scan(&id, &name, &status, &inputType, &inputPath, &created, &started, &finished,
 		&totalFiles, &scanned, &rawHits, &findings,
-		&engineVer, &ruleVer, &configSnap, &failReason, &warnsRaw, &schemaVer)
+		&engineVer, &ruleVer, &configSnap, &failReason, &warnsRaw, &schemaVer, &target, &sessionID)
 	if err == sql.ErrNoRows {
 		return rec, domain.ErrNotFound
 	}
@@ -197,6 +205,7 @@ func scanTask(row *sql.Row) (domain.ScanTaskRecord, error) {
 		ConfigSnapshot: strOrEmpty(configSnap), FailReason: strOrEmpty(failReason),
 		Warnings:      warnings,
 		SchemaVersion: schemaVer,
+		Target:        target, SessionID: sessionID,
 	}
 	return rec, nil
 }
@@ -212,16 +221,25 @@ func (r taskRepo) List(ctx context.Context, f domain.TaskFilter) ([]*domain.Scan
 	}
 	q := `SELECT id,name,status,input_type,input_path,created_at,started_at,finished_at,
 	       total_files,scanned_files,total_raw_hits,total_findings,
-	       engine_version,rule_set_version,config_snapshot,fail_reason,warnings_json,schema_version
+	       engine_version,rule_set_version,config_snapshot,fail_reason,warnings_json,schema_version,
+	       COALESCE(target,'unassigned'),COALESCE(session_id,'')
 	       FROM scan_tasks`
 	var args []any
+	var conds []string
 	if len(f.Statuses) > 0 {
 		ph := make([]string, len(f.Statuses))
 		for i, s := range f.Statuses {
 			ph[i] = "?"
 			args = append(args, string(s))
 		}
-		q += ` WHERE status IN (` + strings.Join(ph, ",") + `)`
+		conds = append(conds, `status IN (`+strings.Join(ph, ",")+`)`)
+	}
+	if f.Target != "" {
+		conds = append(conds, `COALESCE(target,'unassigned')=?`)
+		args = append(args, f.Target)
+	}
+	if len(conds) > 0 {
+		q += ` WHERE ` + strings.Join(conds, " AND ")
 	}
 	q += ` ORDER BY created_at DESC, id DESC`
 	queryLimit, capped := listQueryLimit(f.Limit)
@@ -259,10 +277,11 @@ func scanTaskRows(rows *sql.Rows) (domain.ScanTaskRecord, error) {
 		name, inputPath, configSnap, failReason, warnsRaw sql.NullString
 		created, started, finished                        sql.NullString
 		totalFiles, scanned, rawHits, findings, schemaVer int
+		target, sessionID                                 string
 	)
 	err := rows.Scan(&id, &name, &status, &inputType, &inputPath, &created, &started, &finished,
 		&totalFiles, &scanned, &rawHits, &findings,
-		&engineVer, &ruleVer, &configSnap, &failReason, &warnsRaw, &schemaVer)
+		&engineVer, &ruleVer, &configSnap, &failReason, &warnsRaw, &schemaVer, &target, &sessionID)
 	if err != nil {
 		return rec, mapErr(err)
 	}
@@ -291,6 +310,7 @@ func scanTaskRows(rows *sql.Rows) (domain.ScanTaskRecord, error) {
 		ConfigSnapshot: strOrEmpty(configSnap), FailReason: strOrEmpty(failReason),
 		Warnings:      warnings,
 		SchemaVersion: schemaVer,
+		Target:        target, SessionID: sessionID,
 	}, nil
 }
 
@@ -338,6 +358,90 @@ func (r taskRepo) Save(ctx context.Context, t *domain.ScanTask) error {
 
 func (r taskRepo) Delete(ctx context.Context, id domain.TaskID) error {
 	return deleteTask(r.u, ctx, id)
+}
+
+// RetargetUnassigned 认领暂存任务：只动 unassigned 行，已归属任务不动。
+func (r taskRepo) RetargetUnassigned(ctx context.Context, target string) (int, error) {
+	unlock, err := r.u.beginOp(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	if target == "" || target == "unassigned" {
+		return 0, fmt.Errorf("%w: target 必填且不能为 unassigned", domain.ErrInvalidArgument)
+	}
+	res, err := r.u.conn.ExecContext(r.u.effectiveCtx(),
+		`UPDATE scan_tasks SET target=? WHERE COALESCE(target,'unassigned')='unassigned'`, target)
+	if err != nil {
+		return 0, mapErr(err)
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+// ---- TargetRepository ----
+
+type targetRepo struct{ u *unit }
+
+func (r targetRepo) Upsert(ctx context.Context, rec domain.TargetRecord) error {
+	unlock, err := r.u.beginOp(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if rec.Name == "" {
+		return fmt.Errorf("%w: target name 必填", domain.ErrInvalidArgument)
+	}
+	at := rec.UpdatedAt
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return r.u.exec(`INSERT INTO targets(name,note,updated_at) VALUES(?,?,?)
+		ON CONFLICT(name) DO UPDATE SET note=excluded.note, updated_at=excluded.updated_at`,
+		rec.Name, nullStr(rec.Note), formatTime(at))
+}
+
+func (r targetRepo) Get(ctx context.Context, name string) (*domain.TargetRecord, error) {
+	unlock, err := r.u.beginOp(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	var note sql.NullString
+	var updated string
+	err = r.u.queryRow(`SELECT note,updated_at FROM targets WHERE name=?`, name).Scan(&note, &updated)
+	if err == sql.ErrNoRows {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	at, _ := parseTime(updated)
+	return &domain.TargetRecord{Name: name, Note: strOrEmpty(note), UpdatedAt: at}, nil
+}
+
+func (r targetRepo) List(ctx context.Context) ([]domain.TargetRecord, error) {
+	unlock, err := r.u.beginOp(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	rows, err := r.u.query(`SELECT name,note,updated_at FROM targets ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.TargetRecord
+	for rows.Next() {
+		var name, updated string
+		var note sql.NullString
+		if err := rows.Scan(&name, &note, &updated); err != nil {
+			return nil, mapErr(err)
+		}
+		at, _ := parseTime(updated)
+		out = append(out, domain.TargetRecord{Name: name, Note: strOrEmpty(note), UpdatedAt: at})
+	}
+	return out, rows.Err()
 }
 
 // ---- ScanInputRepository ----
@@ -607,6 +711,10 @@ func (r findingRepo) List(ctx context.Context, f domain.FindingFilter) ([]*domai
 	if f.TaskID != "" {
 		q += ` AND task_id=?`
 		args = append(args, string(f.TaskID))
+	}
+	if f.Target != "" {
+		q += ` AND EXISTS (SELECT 1 FROM scan_tasks st WHERE st.id=findings.task_id AND COALESCE(st.target,'unassigned')=?)`
+		args = append(args, f.Target)
 	}
 	if len(f.RuleIDs) > 0 {
 		ph := make([]string, len(f.RuleIDs))

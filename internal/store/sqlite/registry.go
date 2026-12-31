@@ -253,6 +253,12 @@ func (r registryRepo) List(ctx context.Context, f domain.RegistryFilter) ([]doma
 			WHERE l.dedup_key=finding_registry.dedup_key AND l.task_id=?)`
 		args = append(args, string(f.TaskID))
 	}
+	if f.Target != "" {
+		q += ` AND EXISTS (SELECT 1 FROM finding_dedup_links l
+			JOIN scan_tasks st ON st.id=l.task_id
+			WHERE l.dedup_key=finding_registry.dedup_key AND COALESCE(st.target,'unassigned')=?)`
+		args = append(args, f.Target)
+	}
 	q += ` ORDER BY last_seen DESC, dedup_key ASC`
 	queryLimit, capped := listQueryLimit(f.Limit)
 	q += fmt.Sprintf(` LIMIT %d`, queryLimit)
@@ -334,6 +340,40 @@ func (r registryRepo) KeysByFinding(ctx context.Context, findingID domain.Findin
 			return nil, mapErr(err)
 		}
 		out = append(out, domain.DedupKey(k))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapErr(err)
+	}
+	return out, nil
+}
+
+// FindingsByKey 列出某去重键关联的全部 Finding（等价类展开）。
+func (r registryRepo) FindingsByKey(ctx context.Context, key domain.DedupKey) ([]domain.FindingID, error) {
+	unlock, err := r.u.beginOp(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	ok, err := r.registryTableExists()
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, nil
+	}
+	rows, err := r.u.query(`SELECT finding_id FROM finding_dedup_links
+		WHERE dedup_key=? ORDER BY finding_id ASC`, string(key))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.FindingID
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, mapErr(err)
+		}
+		out = append(out, domain.FindingID(id))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, mapErr(err)

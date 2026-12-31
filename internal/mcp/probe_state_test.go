@@ -813,8 +813,8 @@ func TestProbeStateAgentPitfalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 11 {
-		t.Fatalf("应 11 工具: %d", len(res.Tools))
+	if len(res.Tools) != 14 {
+		t.Fatalf("应 14 工具: %d", len(res.Tools))
 	}
 	totalDesc, totalSchema := 0, 0
 	for _, tool := range res.Tools {

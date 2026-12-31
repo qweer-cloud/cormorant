@@ -390,7 +390,7 @@ func TestMCPToolsListSchemasAndAnnotations(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ListTools: %v", err)
 			}
-			wantSet := []string{"analyze", "get_task_status", "cancel_task", "list_tasks", "list_findings", "get_finding", "get_evidence", "list_rules", "list_finding_status", "check_report_gate", "mark_finding_status"}
+			wantSet := []string{"analyze", "get_task_status", "cancel_task", "list_tasks", "list_findings", "get_finding", "get_evidence", "list_rules", "list_finding_status", "check_report_gate", "mark_finding_status", "set_target", "list_targets", "get_context"}
 			wantOrder := append([]string(nil), wantSet...)
 			sort.Strings(wantOrder) // SDK tools/list 按名称字典序确定性返回（§11.3 明确允许）
 			if len(res.Tools) != len(wantOrder) {
@@ -464,10 +464,10 @@ func TestMCPToolsListSchemasAndAnnotations(t *testing.T) {
 	// --read-only 不注册写工具（analyze/cancel_task/mark_finding_status）
 	eRO := newMCPTestEnv(t, mcpTestEnvOpts{Scopes: ScopeConfig{ReadOnly: true}})
 	resRO, err := eRO.cs.ListTools(context.Background(), nil)
-	if err != nil || len(resRO.Tools) != 8 {
-		t.Fatalf("--read-only tools/list 应为 8 个: n=%d err=%v", len(resRO.Tools), err)
+	if err != nil || len(resRO.Tools) != 10 {
+		t.Fatalf("--read-only tools/list 应为 10 个: n=%d err=%v", len(resRO.Tools), err)
 	}
-	wantRO := []string{"get_task_status", "list_tasks", "list_findings", "get_finding", "get_evidence", "list_rules", "list_finding_status", "check_report_gate"}
+	wantRO := []string{"get_task_status", "list_tasks", "list_findings", "get_finding", "get_evidence", "list_rules", "list_finding_status", "check_report_gate", "list_targets", "get_context"}
 	sort.Strings(wantRO)
 	for i, tool := range resRO.Tools {
 		if tool.Name != wantRO[i] {

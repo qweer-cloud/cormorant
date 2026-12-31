@@ -316,7 +316,7 @@ func renderMarkdown(w io.Writer, rep *Report) (err error) {
 			fmt.Fprintln(bw, "未发现敏感信息。")
 		}
 		if rep.ResultsDB != "" {
-			fmt.Fprintf(bw, "results_db: %s\n", rep.ResultsDB)
+			fmt.Fprintf(bw, "已写入库 results_db: %s\n", rep.ResultsDB)
 		}
 		return nil
 	}
@@ -415,6 +415,9 @@ func renderMarkdown(w io.Writer, rep *Report) (err error) {
 		fmt.Fprintln(bw, "## 线索（待确认）出处")
 		fmt.Fprintln(bw)
 		writeMDLocations(looseFindings)
+	}
+	if rep.ResultsDB != "" {
+		fmt.Fprintf(bw, "已写入库 results_db: %s\n", rep.ResultsDB)
 	}
 	return nil
 }
@@ -594,7 +597,7 @@ func renderText(w io.Writer, rep *Report) (err error) {
 			fmt.Fprintln(bw, "未发现敏感信息。")
 		}
 		if rep.ResultsDB != "" {
-			fmt.Fprintf(bw, "results_db: %s\n", rep.ResultsDB)
+			fmt.Fprintf(bw, "已写入库 results_db: %s\n", rep.ResultsDB)
 		}
 		return nil
 	}
@@ -686,7 +689,7 @@ func renderText(w io.Writer, rep *Report) (err error) {
 		fmt.Fprintln(bw, "提示: 标记“占位示例”的常见于示例域名或占位符，通常不是真实泄漏，可用 --min-confidence 60 过滤。")
 	}
 	if rep.ResultsDB != "" {
-		fmt.Fprintf(bw, "results_db: %s\n", rep.ResultsDB)
+		fmt.Fprintf(bw, "已写入库 results_db: %s\n", rep.ResultsDB)
 	}
 	return nil
 }

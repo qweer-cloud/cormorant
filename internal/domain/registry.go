@@ -371,5 +371,6 @@ type RegistryFilter struct {
 	ReportStatuses []ReportStatus // 空 = 不限
 	RuleIDs        []string       // 空 = 不限
 	TaskID         TaskID         // 非空 = 只看与该任务 finding 关联的键
+	Target         string         // 非空 = 只看该目标任务关联的键（经 links→scan_tasks）
 	Limit          int            // 0 = 不限（仓储硬上限兜底）
 }

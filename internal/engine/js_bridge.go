@@ -203,7 +203,7 @@ func scriptSrcEndpoint(text string, tag scriptTag) (jsanalyzer.Endpoint, bool) {
 	}
 	return jsanalyzer.Endpoint{
 		URL: src, Method: "UNKNOWN", MatchType: "scriptSrc",
-		SourceKind: "bare_url_reference", Source: src,
+		SourceKind: "url_reference", Source: src,
 		Position:   jsanalyzer.Position{StartByte: tag.srcPos, EndByte: tag.srcPos + len(tag.src)},
 		Confidence: 52, Reason: "HTML 外链 script src 路径引用（低置信）", Tentative: true,
 	}, true
@@ -522,29 +522,113 @@ func nonJSCodeExt(meta ChunkMeta, source, path string) string {
 	return ""
 }
 
-// strictLiteralRe 只认干净 URL 字面量：以 / 开头的路径，或含业务后缀
-// 的相对路径。字符集不含 < > * [ ] \ 与空格，正则片段天然进不来。
-var strictLiteralRe = regexp.MustCompile(`(?:/[A-Za-z0-9_\-./~%]+(?:\?[A-Za-z0-9_\-=&%+./~]*)?|[A-Za-z0-9_\-][A-Za-z0-9_\-./~%]*\.(?:do|jsp|action|servlet|php|asp|aspx)(?:\?[A-Za-z0-9_\-=&%+./~]*)?)`)
+// strictLiteralRe 只认干净 URL 字面量：完整 http(s) URL、以 / 开头的
+// 路径，或含业务后缀的相对路径。字符集不含 < > * [ ] \ 与空格，
+// 正则片段天然进不来。完整 URL 排在最前优先匹配，避免只截到路径段。
+var strictLiteralRe = regexp.MustCompile(`(?:https?://[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+(?::[0-9]+)?(?:/[A-Za-z0-9_\-./~%]+)?(?:\?[A-Za-z0-9_\-=&%+./~]*)?|/[A-Za-z0-9_\-./~%]+(?:\?[A-Za-z0-9_\-=&%+./~]*)?|[A-Za-z0-9_\-][A-Za-z0-9_\-./~%]*\.(?:do|jsp|action|servlet|php|asp|aspx)(?:\?[A-Za-z0-9_\-=&%+./~]*)?)`)
 
 var strictBizSuffix = regexp.MustCompile(`\.(?:do|jsp|action|servlet|php|asp|aspx)(?:\?|$)`)
 
 func strictLiteralEndpoints(text, ext string) []jsCandidate {
 	var out []jsCandidate
 	ti := indexText(text)
-	seen := map[string]bool{}
+	mask := maskCode(text, ext)
+	seenAt := map[string]int{} // value -> out 下标，同值后出现更高置信时升级替换
+	var claimed [][2]int       // 完整 URL 已占区间，内部路径段不再重复产出
 	for _, loc := range strictLiteralRe.FindAllStringIndex(text, -1) {
 		v := text[loc[0]:loc[1]]
-		// 相对路径必须含 / 且带业务后缀；绝对路径至少两段或带业务后缀，
-		// 避免把 /usr/bin、注释里的 /tmp 当端点刷屏。
+		insideClaimed := false
+		for _, sp := range claimed {
+			if loc[0] >= sp[0] && loc[1] <= sp[1] {
+				insideClaimed = true
+				break
+			}
+		}
+		if insideClaimed {
+			continue
+		}
+		fullURL := strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://")
+		if fullURL {
+			claimed = append(claimed, [2]int{loc[0], loc[1]})
+		}
+		// f-string/模板插值碎片（f"/api/{id}/detail.do" 的后半截）不产出。
+		if loc[0] > 0 && text[loc[0]-1] == '}' {
+			continue
+		}
+		if loc[1] < len(text) && text[loc[1]] == '{' {
+			continue
+		}
+		// import/include/using/package 行是包路径噪声，不进端点列表。
+		lineStart := strings.LastIndex(text[:loc[0]], "\n") + 1
+		lineEnd := strings.Index(text[loc[0]:], "\n")
+		lineText := text[lineStart:]
+		if lineEnd >= 0 {
+			lineText = text[lineStart : loc[0]+lineEnd]
+		}
+		trimmedLine := strings.TrimSpace(lineText)
+		skipLine := false
+		for _, p := range []string{"import ", "import\t", "from ", "#include", "using ", "package ", "require("} {
+			if strings.HasPrefix(trimmedLine, p) {
+				skipLine = true
+				break
+			}
+		}
+		if skipLine {
+			continue
+		}
+		// 调用上下文：字面量落在已知 HTTP 客户端调用实参位置（注释里不算）。
+		call, inCall := strictCallContext(text, mask, loc[0])
+		inComment := loc[0] < len(mask) && mask[loc[0]] == 1
+		// 路径部分（完整 URL 去掉 scheme/host）参与段数与后缀判定。
 		pth, _, _ := strings.Cut(v, "?")
+		if fullURL {
+			if u, err := url.Parse(pth); err == nil {
+				pth = u.Path
+			}
+			if pth == "" || pth == "/" {
+				continue // 只有 host 不是端点
+			}
+		}
 		segs := strings.Count(strings.Trim(pth, "/"), "/")
-		if !strictBizSuffix.MatchString(v) && segs < 1 {
+		biz := strictBizSuffix.MatchString(pth)
+		// 相对路径必须含 / 且带业务后缀；绝对路径至少两段或带业务后缀，
+		// 避免把 /usr/bin、注释里的 /tmp 当端点刷屏。真调用不受此限
+		// （requests.get("/login") 是明确请求）。
+		if !inCall && !biz && segs < 1 {
 			continue
 		}
-		if strings.HasPrefix(v, "//") || seen[v] {
+		if strings.HasPrefix(v, "//") {
 			continue
 		}
-		seen[v] = true
+		// 包名形态（/common/Logger、/model/Models）与占位段过滤；
+		// 带业务后缀的真路径与真调用不受影响。
+		if !inCall && !biz {
+			parts := strings.Split(strings.Trim(pth, "/"), "/")
+			allCap, allPlaceholder := len(parts) > 0, len(parts) > 0
+			for _, part := range parts {
+				if part == "" || part[0] < 'A' || part[0] > 'Z' {
+					allCap = false
+				}
+				switch strings.ToLower(part) {
+				case "host", "port", "path", "example", "your", "xxx", "placeholder":
+				default:
+					allPlaceholder = false
+				}
+			}
+			// /common/Logger 类：末段大写类名且无 api 词段，按包路径噪声过滤。
+			lastCap := len(parts) > 0 && parts[len(parts)-1] != "" &&
+				parts[len(parts)-1][0] >= 'A' && parts[len(parts)-1][0] <= 'Z'
+			hasAPIWord := false
+			for _, part := range parts {
+				switch strings.ToLower(part) {
+				case "api", "rest", "service", "services", "gateway":
+					hasAPIWord = true
+				}
+			}
+			if allCap || allPlaceholder || (lastCap && !hasAPIWord) {
+				continue
+			}
+		}
 		line, col := ti.lineColIn(text, loc[0])
 		var qp []string
 		if _, q, ok := strings.Cut(v, "?"); ok {
@@ -555,22 +639,101 @@ func strictLiteralEndpoints(text, ext string) []jsCandidate {
 				}
 			}
 		}
-		out = append(out, jsCandidate{
+		// 置信分档：真调用按 JS 请求调用同档（基础 88，强特征 +4、
+		// 非 GET +2、带参 +1，封顶 95；拼接后缀 -6；单段页面风格
+		// GET 72，与 JS pageLike 口径一致）。裸字面量维持旧档：
+		// 业务后缀多段 66 / 单段 62（接口类），普通多段 52（引用类
+		// 默认折叠）。方法取不到时不套 JS 的 UNKNOWN 降到 64——JS 那
+		// 是显式动态方法，这里调用形态本身确定，只是方法未知不加分。
+		conf, kind := 52, "bare_url_reference"
+		method, matchType := "UNKNOWN", "strictLiteral"
+		tentative := true
+		reason := "非 JS 源码中的严格 URL 字面量（方法未知，按后缀/段数分档）"
+		if biz {
+			kind = "api_endpoint"
+			conf = 62
+			if segs >= 1 {
+				conf = 66
+			}
+		}
+		if inComment {
+			reason += "（位于注释中）"
+		}
+		if inCall {
+			kind = "api_endpoint"
+			method = call.method
+			matchType = call.matchType
+			tentative = false
+			conf = 88
+			var why []string
+			why = append(why, call.matchType+" 请求调用")
+			if biz || strictStrongPath(pth) {
+				conf += 4
+				why = append(why, "API 路径特征")
+			}
+			if method != "GET" && method != "UNKNOWN" {
+				conf += 2
+				why = append(why, "非 GET 方法")
+			}
+			if len(qp) > 0 || strictCallHasBodyArg(text, loc[0]) {
+				conf++
+				why = append(why, "含参数/请求体/Headers")
+			}
+			if call.partial {
+				conf -= 6
+				why = append(why, "拼接前缀未解析，只拿到路径后缀")
+			}
+			if segs < 1 && !biz && !strictStrongPath(pth) && method == "GET" && len(qp) == 0 {
+				conf = 72
+				why = append(why, "页面路由风格但存在请求调用上下文，中置信")
+			}
+			if conf > 95 {
+				conf = 95
+			}
+			reason = strings.Join(why, "；")
+		}
+		cand := jsCandidate{
 			ep: jsanalyzer.Endpoint{
-				URL: v, Method: "UNKNOWN", QueryParams: qp,
-				MatchType: "strictLiteral", SourceKind: "bare_url_reference",
+				URL: v, Method: method, QueryParams: qp,
+				MatchType: matchType, SourceKind: kind,
 				Source: v,
 				Position: jsanalyzer.Position{
 					StartByte: loc[0], EndByte: loc[1],
 					StartLine: line, StartColumn: col,
 				},
-				Confidence: 58, Tentative: true,
-				Reason: "非 JS 源码中的严格 URL 字面量（方法未知）",
+				Confidence: conf, Tentative: tentative,
+				Reason: reason,
 			},
 			extraMeta: map[string]string{"source_file_type": ext},
-		})
+		}
+		if idx, dup := seenAt[v]; dup {
+			// 同值多处出现：保留置信最高的一处（裸字面量后跟真调用时升级）。
+			if conf > out[idx].ep.Confidence {
+				out[idx] = cand
+			}
+			continue
+		}
+		seenAt[v] = len(out)
+		out = append(out, cand)
 	}
 	return out
+}
+
+var strictVersionSegRe = regexp.MustCompile(`^v[0-9]+$`)
+
+// strictStrongPath 对应 JS isAPIishPath 的路径强特征（api 词段/版本段），
+// 业务后缀在调用方单独判。
+func strictStrongPath(pth string) bool {
+	for _, part := range strings.Split(strings.Trim(pth, "/"), "/") {
+		switch strings.ToLower(part) {
+		case "api", "rest", "service", "services", "gateway":
+			return true
+		}
+		if strictVersionSegRe.MatchString(strings.ToLower(part)) {
+			return true
+		}
+	}
+	return false
 }
 
 func buildJSMeta(ep jsanalyzer.Endpoint, mime string) map[string]string {
@@ -603,8 +766,28 @@ func buildJSMeta(ep jsanalyzer.Endpoint, mime string) map[string]string {
 	if ep.PrefixUnresolved {
 		meta["prefix_source"] = ep.PrefixSource
 		meta["prefix_sources"] = ep.PrefixSource
-		meta["path_suffix"] = ep.PathSuffix
+		suffix := ep.PathSuffix
+		if suffix == "" && strings.HasPrefix(ep.URL, jsanalyzer.ExpressionPlaceholder) {
+			rest := ep.URL[len(jsanalyzer.ExpressionPlaceholder):]
+			if i := strings.IndexAny(rest, "?#"); i >= 0 {
+				rest = rest[:i]
+			}
+			if strings.HasPrefix(rest, "/") {
+				suffix = rest
+			} else if i := strings.Index(rest, "/"); i >= 0 {
+				suffix = rest[i:]
+			} else if rest != "" {
+				suffix = "/" + rest
+			}
+		}
+		meta["path_suffix"] = suffix
 		meta["prefix_unresolved"] = "true"
+		src := ep.PrefixSource
+		if src == "" {
+			src = "expression"
+		}
+		// value 保留 EXPR 前缀保指纹稳定，干净后缀+来源放 resolved_hint。
+		meta["resolved_hint"] = "<" + src + ">" + suffix
 	}
 	return meta
 }
@@ -628,6 +811,9 @@ func mergeJSListMeta(dst, src map[string]string) map[string]string {
 	// 动态前缀代表项：已知来源优先于 expression，未解析标记不被合并丢掉。
 	if src["prefix_unresolved"] == "true" {
 		dst["prefix_unresolved"] = "true"
+		if dst["resolved_hint"] == "" {
+			dst["resolved_hint"] = src["resolved_hint"]
+		}
 		if dst["path_suffix"] == "" {
 			dst["path_suffix"] = src["path_suffix"]
 		}
@@ -645,6 +831,9 @@ func mergeJSMetaOnReplace(newMeta, oldMeta map[string]string) map[string]string 
 	out := cloneMetaStringMap(newMeta)
 	for _, key := range []string{"match_types", "query_params", "body_params", "header_names", "prefix_sources"} {
 		out[key] = joinUniqueComma(oldMeta[key], newMeta[key])
+	}
+	if out["resolved_hint"] == "" {
+		out["resolved_hint"] = oldMeta["resolved_hint"]
 	}
 	if oldMeta["prefix_unresolved"] == "true" && out["prefix_unresolved"] != "true" {
 		out["prefix_unresolved"] = "true"

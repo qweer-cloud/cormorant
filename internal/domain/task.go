@@ -23,6 +23,8 @@ type ScanTask struct {
 	// 标识与业务字段（创建后不可变）
 	id             TaskID
 	name           string
+	target         string // 归一化目标（如 example.edu.cn）；空=未声明，落库为 unassigned
+	sessionID      string // 创建任务的 MCP 连接会话，区分同目标多对话来源
 	inputType      InputType
 	inputPath      string
 	engineVersion  string
@@ -49,6 +51,8 @@ type ScanTask struct {
 // ScanTaskOption 创建任务的业务参数（不含标识与生命周期字段）。
 type ScanTaskOption struct {
 	Name           string
+	Target         string
+	SessionID      string
 	InputType      InputType
 	InputPath      string
 	EngineVersion  string
@@ -67,6 +71,8 @@ type ScanTaskOption struct {
 type ScanTaskRecord struct {
 	ID             TaskID
 	Name           string
+	Target         string
+	SessionID      string
 	Status         TaskStatus
 	InputType      InputType
 	InputPath      string
@@ -105,6 +111,8 @@ func NewScanTask(opt ScanTaskOption) (*ScanTask, error) {
 	return &ScanTask{
 		id:             TaskID(NewULID()),
 		name:           opt.Name,
+		target:         opt.Target,
+		sessionID:      opt.SessionID,
 		inputType:      opt.InputType,
 		inputPath:      opt.InputPath,
 		engineVersion:  opt.EngineVersion,
@@ -209,6 +217,8 @@ func scanTaskFromRecord(r ScanTaskRecord, legacy bool) (*ScanTask, error) {
 	return &ScanTask{
 		id:             r.ID,
 		name:           r.Name,
+		target:         r.Target,
+		sessionID:      r.SessionID,
 		inputType:      r.InputType,
 		inputPath:      r.InputPath,
 		engineVersion:  r.EngineVersion,
@@ -230,6 +240,12 @@ func scanTaskFromRecord(r ScanTaskRecord, legacy bool) (*ScanTask, error) {
 
 // ID 返回任务标识。
 func (t *ScanTask) ID() TaskID { return t.id }
+
+// Target 返回任务归属目标（空表示未声明/旧库）。
+func (t *ScanTask) Target() string { return t.target }
+
+// SessionID 返回创建任务的会话标识。
+func (t *ScanTask) SessionID() string { return t.sessionID }
 
 // Status 返回当前状态。
 func (t *ScanTask) Status() TaskStatus { return t.status }
@@ -388,6 +404,8 @@ func (t *ScanTask) Record() ScanTaskRecord {
 	return ScanTaskRecord{
 		ID:             t.id,
 		Name:           t.name,
+		Target:         t.target,
+		SessionID:      t.sessionID,
 		Status:         t.status,
 		InputType:      t.inputType,
 		InputPath:      t.inputPath,

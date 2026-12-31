@@ -2203,6 +2203,124 @@ func (a *analyzer) evalPrim(n *astNode, env *scope, depth int) (jsVal, bool) {
 		return jsVal{kind: jsValNull}, true
 	case "undefined":
 		return dynVal, false
+	case "call_expression":
+		// 字符串方法部分求值：解析被调用对象，永不把方法名/标识符当值。
+		// 解析不出或结果形态不确定时返回 EXPR 动态未解析。
+		fn := n.childByField("function")
+		if fn == nil || fn.typ() != "member_expression" {
+			return dynVal, false
+		}
+		obj := fn.childByField("object")
+		prop := fn.childByField("property")
+		if obj == nil || prop == nil {
+			return dynVal, false
+		}
+		method := prop.text()
+		recv, recvStatic := a.evalPrim(obj, env, depth+1)
+		recvStr := recv.toString()
+		meaningful := recvStr != "" && recvStr != ExpressionPlaceholder
+		var argNodes []*astNode
+		if args := n.childByField("arguments"); args != nil {
+			argNodes = args.namedChildren()
+		}
+		argStr := func(i int) (string, bool) {
+			if i >= len(argNodes) {
+				return "", false
+			}
+			v, st := a.evalPrim(argNodes[i], env, depth+1)
+			return v.toString(), st
+		}
+		switch method {
+		case "trim", "trimStart", "trimEnd", "toString", "toLowerCase", "toUpperCase":
+			if !meaningful {
+				return dynVal, false
+			}
+			out := recvStr
+			if recvStatic {
+				switch method {
+				case "trim":
+					out = strings.TrimSpace(out)
+				case "trimStart":
+					out = strings.TrimLeft(out, " \t\r\n")
+				case "trimEnd":
+					out = strings.TrimRight(out, " \t\r\n")
+				case "toLowerCase":
+					out = strings.ToLower(out)
+				case "toUpperCase":
+					out = strings.ToUpper(out)
+				}
+			}
+			return jsVal{kind: jsValString, str: out}, recvStatic && !strings.Contains(out, ExpressionPlaceholder)
+		case "concat":
+			if !meaningful {
+				return dynVal, false
+			}
+			out, static := recvStr, recvStatic
+			for i := range argNodes {
+				s, st := argStr(i)
+				if s == "" && !st {
+					s = ExpressionPlaceholder
+				}
+				out += s
+				static = static && st
+			}
+			return jsVal{kind: jsValString, str: out}, static && !strings.Contains(out, ExpressionPlaceholder)
+		case "replace", "replaceAll":
+			if !meaningful {
+				return dynVal, false
+			}
+			if recvStatic && len(argNodes) >= 2 {
+				from, ok1 := argStr(0)
+				to, ok2 := argStr(1)
+				if ok1 && ok2 {
+					out := strings.Replace(recvStr, from, to, 1)
+					if method == "replaceAll" {
+						out = strings.ReplaceAll(recvStr, from, to)
+					}
+					return jsVal{kind: jsValString, str: out}, !strings.Contains(out, ExpressionPlaceholder)
+				}
+			}
+			// 接收者含静态片段时保留片段作动态未解析，不编造替换结果。
+			return jsVal{kind: jsValString, str: recvStr}, false
+		case "slice", "substring", "substr":
+			if recvStatic && len(argNodes) >= 1 {
+				v, st := a.evalPrim(argNodes[0], env, depth+1)
+				if st && v.kind == jsValNumber {
+					start := int(v.num)
+					if start < 0 {
+						start = len(recvStr) + start
+					}
+					if start < 0 {
+						start = 0
+					}
+					if start > len(recvStr) {
+						start = len(recvStr)
+					}
+					out := recvStr[start:]
+					if len(argNodes) >= 2 {
+						v2, st2 := a.evalPrim(argNodes[1], env, depth+1)
+						if st2 && v2.kind == jsValNumber {
+							end := int(v2.num)
+							if method == "substr" {
+								end = start + end
+							} else if end < 0 {
+								end = len(recvStr) + end
+							}
+							if end < start {
+								end = start
+							}
+							if end > len(recvStr) {
+								end = len(recvStr)
+							}
+							out = recvStr[start:end]
+						}
+					}
+					return jsVal{kind: jsValString, str: out}, !strings.Contains(out, ExpressionPlaceholder)
+				}
+			}
+			return dynVal, false
+		}
+		return dynVal, false
 	default:
 		return dynVal, false
 	}
@@ -2429,7 +2547,12 @@ func (a *analyzer) urlPrefixMeta(urlNode *astNode, rawURL string, env *scope, sr
 		suffix = suffix[:i]
 	}
 	if !strings.HasPrefix(suffix, "/") {
-		suffix = ""
+		// EXPRframe/... / EXPRload.do 也给干净后缀，不丢静态片段。
+		if i := strings.Index(suffix, "/"); i >= 0 {
+			suffix = suffix[i:]
+		} else if suffix != "" {
+			suffix = "/" + suffix
+		}
 	}
 	src := srcOverride
 	if src == "" {
@@ -3845,6 +3968,15 @@ func classifyEndpoint(rawURL, method, matchType string, requestCall bool, keyHin
 	case "n/a", "na", "null", "undefined", "none", "-", "--", "":
 		return "", 0, "", false, true
 	}
+	// 黑名单兜底：单段方法名/标识符永不当端点（真路径 /api/replace 不受影响）。
+	if !strings.Contains(pth, "/") && !strings.Contains(rawURL, "?") {
+		switch strings.ToLower(strings.TrimSpace(pth)) {
+		case "replace", "replaceall", "trim", "trimstart", "trimend", "split", "concat",
+			"tostring", "slice", "substring", "substr", "indexof", "includes", "map",
+			"filter", "foreach", "push", "pop", "join", "then", "catch", "val", "text", "html", "attr", "data":
+			return "", 0, "", false, true
+		}
+	}
 	keyLow := strings.ToLower(strings.TrimSpace(keyHint))
 	strong := isAPIishPath(rawURL, pth, keyLow)
 	hasContext := nQuery > 0 || nBody > 0 || nHeaders > 0
@@ -3897,7 +4029,12 @@ func classifyEndpoint(rawURL, method, matchType string, requestCall bool, keyHin
 			why = append(why, "含参数/请求体/Headers")
 		}
 		if dynamic {
-			why = append(why, "含动态占位符")
+			conf -= 6
+			why = append(why, "含动态占位符，离线未验证已降分")
+			if strings.HasPrefix(rawURL, ExpressionPlaceholder) && conf > 80 {
+				conf = 80
+				why = append(why, "前缀未解析")
+			}
 		}
 		if pageLike && method == "GET" && !hasContext && !dynamic {
 			conf = 72

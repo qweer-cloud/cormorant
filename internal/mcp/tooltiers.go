@@ -96,6 +96,9 @@ const (
 	toolNameListFindingStatus = "list_finding_status"
 	toolNameCheckReportGate   = "check_report_gate"
 	toolNameMarkFindingStatus = "mark_finding_status"
+	toolNameSetTarget         = "set_target"
+	toolNameListTargets       = "list_targets"
+	toolNameGetContext        = "get_context"
 )
 
 type toolRegistration struct {
@@ -132,6 +135,10 @@ var toolRegistry = []toolRegistration{
 	// mark_finding_status 改双状态落库（真实性记 AI 标记、报告进度流转、
 	// 门禁通过写 ready），归 write；--read-only 下与 cancel_task 一样不注册。
 	{Name: toolNameMarkFindingStatus, Tier: tierWrite},
+	// set_target 改连接绑定并可认领暂存/存备注，归 write。
+	{Name: toolNameSetTarget, Tier: tierWrite},
+	{Name: toolNameListTargets, Tier: tierRead},
+	{Name: toolNameGetContext, Tier: tierRead},
 }
 
 func lookupToolRegistration(name string) (toolRegistration, bool) {

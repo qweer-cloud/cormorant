@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"cormorant/internal/domain"
+	"cormorant/internal/engine"
+	"cormorant/internal/report"
 	"cormorant/internal/rule"
 	"cormorant/internal/service"
 )
@@ -42,6 +44,15 @@ type serviceAPI interface {
 	ApplyReportGate(ctx context.Context, items []service.ReportItem, opts service.GateOptions) (*service.GateResult, error)
 }
 
+// targetServiceAPI 多目标能力（*service.Service 实现；旧测试 stub 未实现时
+// 相关工具返回 SERVICE_UNAVAILABLE 而非 panic）。
+type targetServiceAPI interface {
+	ListTargetSummaries(ctx context.Context) ([]service.TargetSummary, error)
+	SetTargetNote(ctx context.Context, target, note string) error
+	ClaimUnassigned(ctx context.Context, target string) (int, error)
+	DedupKeysByFindings(ctx context.Context, ids []domain.FindingID) (map[domain.FindingID][]string, error)
+}
+
 var _ serviceAPI = (*service.Service)(nil)
 
 // BackendConfig 是 MCP 业务门面的配置（预算与权限仅由人类启动配置决定，不暴露给工具入参提权）。
@@ -58,6 +69,8 @@ type BackendConfig struct {
 	Stderr         io.Writer
 	// SelfPaths 自身受保护路径（DB/WAL/SHM/审计/锁/密钥，D-05）。
 	SelfPaths []string
+	// Target 配置预绑目标（--target），连接级绑定不可被 set_target 改绑。
+	Target string
 }
 
 const (
@@ -100,6 +113,13 @@ type Backend struct {
 	rateLast   time.Time
 	denyMu     sync.Mutex
 	lastDeny   map[string]time.Time
+
+	// 多目标连接绑定（服务端状态，不靠 agent 上下文）。
+	targetMu     sync.Mutex
+	boundTarget  string
+	boundSource  string
+	sessionID    string
+	sensitiveIDs map[string]bool
 }
 
 func NewBackend(cfg BackendConfig) (*Backend, error) {
@@ -170,8 +190,16 @@ func NewBackend(cfg BackendConfig) (*Backend, error) {
 	}
 	sort.Strings(sortedNames)
 
-	return &Backend{
+	sensitiveIDs := map[string]bool{}
+	for _, r := range dedup {
+		if r.Sensitive {
+			sensitiveIDs[r.ID] = true
+		}
+	}
+	b := &Backend{
 		cfg:            cfg,
+		sensitiveIDs:   sensitiveIDs,
+		sessionID:      "s-" + newRequestID()[:12],
 		rulesDedup:     dedup,
 		ruleIDs:        idSet,
 		nameToRuleIDs:  nameMap,
@@ -183,7 +211,15 @@ func NewBackend(cfg BackendConfig) (*Backend, error) {
 		rateTokens:     600,
 		rateLast:       time.Now(),
 		lastDeny:       make(map[string]time.Time),
-	}, nil
+	}
+	if cfg.Target != "" {
+		t := normalizeTarget(cfg.Target)
+		if t == "" {
+			return nil, errors.New("mcp: --target 不是合法域名")
+		}
+		b.boundTarget, b.boundSource = t, "config"
+	}
+	return b, nil
 }
 
 func containsString(xs []string, s string) bool {
@@ -383,9 +419,15 @@ func projectWarnings(raw []string, included bool) []string {
 }
 
 func (b *Backend) buildTaskSummaryItem(ts service.TaskSummary, includeFail bool) TaskSummaryItem {
+	target := ts.Target
+	if target == "" {
+		target = unassignedTarget
+	}
 	return TaskSummaryItem{
 		TaskID:             string(ts.ID),
 		Name:               ts.Name,
+		Target:             target,
+		SessionID:          ts.SessionID,
 		Status:             string(ts.Status),
 		IsTerminal:         ts.Status.IsTerminal(),
 		InputType:          string(ts.InputType),
@@ -558,6 +600,16 @@ func (b *Backend) Analyze(ctx context.Context, in AnalyzeInput) (*AnalyzeOutput,
 		}
 	}
 
+	// 多目标归属：显式声明/连接绑定/自动推断，未声明进 unassigned 暂存。
+	explicitTarget := ""
+	if in.Target != nil {
+		explicitTarget = *in.Target
+	}
+	scanTarget, scanTargetSource, tte := b.resolveScanTarget(explicitTarget, cleanPaths, norm.Inputs)
+	if tte != nil {
+		return nil, tte
+	}
+
 	// D-15：幂等预检在内联解析之前——重复大 HAR 不再重复付出解析成本。
 	var dedup bool
 	taskID := domain.TaskID("")
@@ -638,6 +690,8 @@ func (b *Backend) Analyze(ctx context.Context, in AnalyzeInput) (*AnalyzeOutput,
 		}
 		dto, err := b.cfg.Service.CreateTask(queryCtx, service.CreateTaskRequest{
 			Name:            name,
+			Target:          scanTarget,
+			SessionID:       b.sessionID,
 			InputPaths:      cleanPaths,
 			InitialWarnings: initialWarnings,
 		})
@@ -752,6 +806,8 @@ func (b *Backend) Analyze(ctx context.Context, in AnalyzeInput) (*AnalyzeOutput,
 		FailReasonIncluded: norm.IncludeFailReason,
 		Warnings:           projectWarnings(detail.Warnings, norm.IncludeFailReason),
 		ScopeLevel:         "metadata",
+		Target:             scanTarget,
+		BindingSource:      scanTargetSource,
 	}, nil
 }
 
@@ -1100,12 +1156,15 @@ func (b *Backend) ListTasks(ctx context.Context, in ListTasksInput) (*ListTasksO
 	queryCtx, cancel := context.WithTimeout(ctx, b.cfg.QueryTimeout)
 	defer cancel()
 
+	queryTarget := b.effectiveQueryTarget(in.Target)
 	filterCanon := struct {
 		Statuses          []string
 		IncludeFailReason bool
+		Target            string
 	}{
 		Statuses:          sortedCopyStrings(norm.Statuses),
 		IncludeFailReason: norm.IncludeFailReason,
+		Target:            queryTarget,
 	}
 	hash := computeFilterHash(filterCanon)
 	// D-10：先解码校验游标再查询，无效游标不付出全量查询成本。
@@ -1126,6 +1185,7 @@ func (b *Backend) ListTasks(ctx context.Context, in ListTasksInput) (*ListTasksO
 	fetchCap := rem + 1
 	rows, err := b.cfg.Service.ListTasks(queryCtx, domain.TaskFilter{
 		Statuses: toDomainTaskStatuses(norm.Statuses),
+		Target:   queryTarget,
 		Limit:    fetchCap,
 	})
 	if err != nil {
@@ -1298,15 +1358,22 @@ func (b *Backend) buildEffectiveRuleIDs(ruleIDsIn, catsIn []string) ([]string, b
 	return out, false, nil
 }
 
-func buildFindingItem(d service.FindingDTO, includeValues bool) FindingItem {
+// buildFindingItem 投影一条 finding。非敏感规则（sensitive=false，如
+// js_api_endpoint）value/meta 默认可见（URL 秘密参数打码），不依赖
+// --allow-raw-values；敏感规则仍须 include_values=true 且已授权 raw。
+func (b *Backend) buildFindingItem(d service.FindingDTO, includeValues bool) FindingItem {
 	var valPtr *string
-	var metaMap map[string]string
-	if includeValues {
+	var metaMap map[string]any
+	sensitive := b.sensitiveIDs[d.RuleID]
+	if !sensitive || includeValues {
 		v := d.Value
+		if !sensitive && !includeValues {
+			v = report.MaskValue(d.RuleID, v)
+		}
 		valPtr = &v
-		metaMap = make(map[string]string, len(d.Meta))
-		for k, v := range d.Meta {
-			metaMap[k] = v
+		metaMap = engine.TypedMeta(d.Meta)
+		if metaMap == nil {
+			metaMap = map[string]any{}
 		}
 	}
 	return FindingItem{
@@ -1330,6 +1397,7 @@ func buildFindingItem(d service.FindingDTO, includeValues bool) FindingItem {
 		FoundAt:                   formatTime(d.FoundAt),
 		Value:                     valPtr,
 		Meta:                      metaMap,
+		DedupKeys:                 []string{},
 	}
 }
 
@@ -1391,6 +1459,11 @@ func (b *Backend) ListFindings(ctx context.Context, in ListFindingsInput) (*List
 		return nil, rte
 	}
 
+	queryTarget := b.effectiveQueryTarget(in.Target)
+	if in.Target == nil && (norm.TaskID != "" || len(norm.TaskIDs) > 0) {
+		queryTarget = "" // 显式任务范围优先，不叠加目标作用域
+	}
+	includeRefs := in.IncludeReferences != nil && *in.IncludeReferences
 	filterCanon := struct {
 		TaskID            string
 		TaskIDs           []string
@@ -1402,6 +1475,8 @@ func (b *Backend) ListFindings(ctx context.Context, in ListFindingsInput) (*List
 		MinConfidence     int
 		Q                 string
 		IncludeValues     bool
+		Target            string
+		IncludeReferences bool
 	}{
 		TaskID:            norm.TaskID,
 		TaskIDs:           sortedCopyStrings(norm.TaskIDs),
@@ -1413,6 +1488,8 @@ func (b *Backend) ListFindings(ctx context.Context, in ListFindingsInput) (*List
 		MinConfidence:     norm.MinConfidence,
 		Q:                 norm.Q,
 		IncludeValues:     norm.IncludeValues,
+		Target:            queryTarget,
+		IncludeReferences: includeRefs,
 	}
 	hash := computeFilterHash(filterCanon)
 	var cursorT time.Time
@@ -1483,6 +1560,7 @@ func (b *Backend) ListFindings(ctx context.Context, in ListFindingsInput) (*List
 			fetchCap := rem + 1
 			rows, err := b.cfg.Service.ListFindings(queryCtx, domain.FindingFilter{
 				TaskID:        domain.TaskID(subTID),
+				Target:        queryTarget,
 				RuleIDs:       append([]string(nil), effRuleIDs...),
 				Tiers:         toDomainTiers(norm.Tiers),
 				Severities:    toDomainSeverities(norm.Severities),
@@ -1508,6 +1586,18 @@ func (b *Backend) ListFindings(ctx context.Context, in ListFindingsInput) (*List
 
 	if norm.Q != "" {
 		buf = b.filterFindingsByQ(buf, norm.Q)
+	}
+	referencesHidden := 0
+	if !includeRefs {
+		kept := buf[:0]
+		for _, d := range buf {
+			if isReferenceFinding(d) {
+				referencesHidden++
+				continue
+			}
+			kept = append(kept, d)
+		}
+		buf = kept
 	}
 
 	sort.Slice(buf, func(i, j int) bool {
@@ -1562,7 +1652,22 @@ func (b *Backend) ListFindings(ctx context.Context, in ListFindingsInput) (*List
 
 	items := make([]FindingItem, 0, len(page))
 	for _, d := range page {
-		items = append(items, buildFindingItem(d, norm.IncludeValues))
+		items = append(items, b.buildFindingItem(d, norm.IncludeValues))
+	}
+	if len(page) > 0 {
+		ids := make([]domain.FindingID, 0, len(page))
+		for _, d := range page {
+			ids = append(ids, d.ID)
+		}
+		if ts, ok := b.cfg.Service.(targetServiceAPI); ok {
+			if keyMap, kerr := ts.DedupKeysByFindings(queryCtx, ids); kerr == nil {
+				for i, d := range page {
+					if ks := keyMap[d.ID]; len(ks) > 0 {
+						items[i].DedupKeys = ks
+					}
+				}
+			}
+		}
 	}
 
 	if norm.IncludeValues {
@@ -1597,6 +1702,7 @@ func (b *Backend) ListFindings(ctx context.Context, in ListFindingsInput) (*List
 		HasMore:             hasMore,
 		NextCursor:          nextCursor,
 		ValueFieldsIncluded: norm.IncludeValues,
+		ReferencesHidden:    referencesHidden,
 	}, nil
 }
 
@@ -1678,7 +1784,14 @@ func (b *Backend) GetFinding(ctx context.Context, in GetFindingInput) (*GetFindi
 	}
 	totalRefs := totalRefsAll
 
-	fi := buildFindingItem(*d, norm.IncludeValues)
+	fi := b.buildFindingItem(*d, norm.IncludeValues)
+	if ts, ok := b.cfg.Service.(targetServiceAPI); ok {
+		if keyMap, kerr := ts.DedupKeysByFindings(queryCtx, []domain.FindingID{d.ID}); kerr == nil {
+			if ks := keyMap[d.ID]; len(ks) > 0 {
+				fi.DedupKeys = ks
+			}
+		}
+	}
 	detailItem := FindingDetailItem(fi)
 
 	if norm.IncludeValues {

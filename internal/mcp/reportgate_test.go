@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -40,7 +41,7 @@ func TestMCPReportGateTools(t *testing.T) {
 	})
 	marked, _ := out["items"].([]any)
 	row, _ := marked[0].(map[string]any)
-	if row["ai_verdict"] != "confirmed" || row["human_verdict"] != "" || row["verdict"] != "confirmed" {
+	if row["ai_verdict"] != "confirmed" || row["human_verdict"] != nil && row["human_verdict"] != "" || row["verdict"] != "confirmed" {
 		t.Fatalf("AI 标记应只写 ai 字段: %+v", row)
 	}
 	if out["gate"] != nil {
@@ -130,5 +131,72 @@ func TestMCPReportGateToolTiers(t *testing.T) {
 		DedupKeys: []string{strings.Repeat("a", 32)}, Verdict: &verdict,
 	}); te == nil || te.Code != "PERMISSION_DENIED" || te.Details["required_scope"] != scopeTaskOps {
 		t.Fatalf("--read-only 直调 MarkFindingStatus 应 PERMISSION_DENIED(task:ops): %+v", te)
+	}
+}
+
+// 回归（0.3.4）：同一端点 6 个 source，mark 一个键的返回须与
+// list_finding_status 同视图——折叠为一条、source_count=6，
+// 不能是 6 条各 source_count=1 让调用方误以为只改了一条。
+func TestMCPMarkFindingStatusCollapsesEquivalentGroup(t *testing.T) {
+	e := newMCPTestEnv(t, mcpTestEnvOpts{Scopes: ScopeConfig{}})
+	inputs := make([]map[string]any, 0, 6)
+	for i := 0; i < 6; i++ {
+		inputs = append(inputs, map[string]any{
+			"path": fmt.Sprintf("%c.py", 'a'+i),
+			"text": "import requests\nrequests.post(\"/jsxsd/Logon.do\", data={})\n",
+		})
+	}
+	e.callOK(toolNameAnalyze, map[string]any{"inputs": inputs, "wait": true})
+
+	rows, err := e.svc.ListRegistry(context.Background(),
+		domain.RegistryFilter{RuleIDs: []string{"js_api_endpoint"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	groupKey := ""
+	for _, r := range rows {
+		if r.Value == "/jsxsd/Logon.do" {
+			keys = append(keys, string(r.Key))
+			groupKey = string(r.GroupKey)
+			if r.SourceCount != 6 {
+				t.Fatalf("等价类 source_count 应为 6: %+v", r)
+			}
+		}
+	}
+	if len(keys) != 6 {
+		t.Fatalf("同端点 6 来源应有 6 个键，got %d (%+v)", len(keys), rows)
+	}
+	// 故意传非代表键，返回 dedup_key 应保留传入键方便对号。
+	chosen := keys[0]
+	for _, k := range keys {
+		if k != groupKey {
+			chosen = k
+			break
+		}
+	}
+	out := e.callOK(toolNameMarkFindingStatus, map[string]any{
+		"dedup_keys": []string{chosen}, "verdict": "confirmed",
+	})
+	items, _ := out["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("mark 返回应折叠为 1 条，got %d: %+v", len(items), out)
+	}
+	row, _ := items[0].(map[string]any)
+	if row["source_count"] != float64(6) || row["verdict"] != "confirmed" ||
+		row["ai_verdict"] != "confirmed" || row["dedup_key"] != chosen {
+		t.Fatalf("mark 返回折叠视图异常: %+v", row)
+	}
+	// list 视图同样一条 source_count=6、状态整组一致。
+	out = e.callOK(toolNameListFindingStatus, map[string]any{
+		"rule_ids": []string{"js_api_endpoint"},
+	})
+	items, _ = out["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("list 应折叠为 1 条，got %d: %+v", len(items), out)
+	}
+	row, _ = items[0].(map[string]any)
+	if row["source_count"] != float64(6) || row["verdict"] != "confirmed" {
+		t.Fatalf("list 折叠视图异常: %+v", row)
 	}
 }

@@ -25,6 +25,9 @@ func TestToolRegistryForcedClassification(t *testing.T) {
 		toolNameListFindingStatus: tierRead,
 		toolNameCheckReportGate:   tierRead,
 		toolNameMarkFindingStatus: tierWrite,
+		toolNameSetTarget:         tierWrite,
+		toolNameListTargets:       tierRead,
+		toolNameGetContext:        tierRead,
 	}
 	if len(toolRegistry) != len(want) {
 		t.Fatalf("注册表工具数 = %d，期望 %d（新增工具须先登记等级并更新本表）", len(toolRegistry), len(want))
@@ -190,12 +193,13 @@ var allToolNames = []string{
 	toolNameAnalyze, toolNameCancelTask, toolNameGetEvidence, toolNameGetFinding,
 	toolNameGetTaskStatus, toolNameListFindings, toolNameListRules, toolNameListTasks,
 	toolNameListFindingStatus, toolNameCheckReportGate, toolNameMarkFindingStatus,
+	toolNameSetTarget, toolNameListTargets, toolNameGetContext,
 }
 
 var readToolNames = []string{
 	toolNameGetFinding, toolNameGetTaskStatus, toolNameListFindings,
 	toolNameListRules, toolNameListTasks, toolNameListFindingStatus,
-	toolNameCheckReportGate,
+	toolNameCheckReportGate, toolNameListTargets, toolNameGetContext,
 }
 
 // readonly：只暴露 read 工具，write/sensitive 不可见且调用被拒，
@@ -255,6 +259,7 @@ func TestMCPProfileStandardFullAndReadOnlyCompat(t *testing.T) {
 		toolNameGetEvidence, toolNameGetFinding, toolNameGetTaskStatus,
 		toolNameListFindings, toolNameListRules, toolNameListTasks,
 		toolNameListFindingStatus, toolNameCheckReportGate,
+		toolNameListTargets, toolNameGetContext,
 	})
 
 	eReadonlyRO := newMCPTestEnv(t, mcpTestEnvOpts{Scopes: ScopeConfig{Profile: profileReadonly, ReadOnly: true}})

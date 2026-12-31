@@ -78,6 +78,8 @@ func (s *Service) CreateTask(ctx context.Context, req CreateTaskRequest) (*TaskD
 	}
 	task, err := domain.NewScanTask(domain.ScanTaskOption{
 		Name:           req.Name,
+		Target:         req.Target,
+		SessionID:      req.SessionID,
 		InputType:      inputType,
 		InputPath:      inputPath,
 		EngineVersion:  s.cfg.EngineVersion,

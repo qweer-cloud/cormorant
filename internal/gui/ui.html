@@ -242,7 +242,7 @@ async function loadTask(id,source){ const e=await call("loadTask",id,source); if
 const MCP_TOOLS=[["analyze","sensitive","按调用方指定路径读取白名单内本地文件/目录，提取原始秘密落库并创建任务"],
 ["get_task_status","read",""],["cancel_task","write",""],["list_tasks","read",""],["list_findings","read",""],
 ["get_finding","read",""],["get_evidence","sensitive","唯一用途是返回原始 Evidence context/req_url 明文，无元数据模式"],["list_rules","read",""],
-["list_finding_status","read",""],["check_report_gate","read",""],["mark_finding_status","write",""]];
+["list_finding_status","read",""],["check_report_gate","read",""],["mark_finding_status","write",""],["set_target","write","绑定当前目标并认领暂存"],["list_targets","read","各目标条数/最近任务/待处理"],["get_context","read","恢复目标进度与未测端点"]];
 function render(){ if(!S) return; const m=$("main");
  if(page==="home"){ m.innerHTML=`<div class="hero"><img src="__BANNER__" alt=""></div>
   ${statsCards()}${scanPanel("快速扫描")}
@@ -275,7 +275,7 @@ function render(){ if(!S) return; const m=$("main");
   <div class="row" style="margin-top:14px"><button class="btn pri" onclick="exportDlg()">导出报告</button>
   <button class="btn" ${S.readOnly?"disabled":""} onclick="gateDlg()">报告就绪检查</button></div></div>`; }
  else if(page==="history"){ m.innerHTML=`<h2>历史记录</h2><div class="panel"><h3>最近扫描任务<small>本机与 MCP 独立库合并展示（MCP 只读），点击载入结果；刷新可看到 MCP 新任务</small></h3>${taskList(40)}${S.mcpDbNote?`<p class="dim" style="margin-top:10px">${esc(S.mcpDbNote)}</p>`:""}</div>`; }
- else if(page==="mcp"){ const cfg=JSON.stringify({mcpServers:{cormorant:{command:S.mcpPath,args:["mcp","--mcp-profile=standard","--allow-read-root","C:\\Users\\你的用户名\\Desktop"]}}},null,2);
+ else if(page==="mcp"){ const cfg=JSON.stringify({mcpServers:{cormorant:{command:S.mcpPath,args:["mcp","--mcp-profile=standard","--allow-read-root",S.desktopPath||""]}}},null,2);
   m.innerHTML=`<h2>MCP 工具</h2>
   <div class="panel"><h3>服务状态</h3><p><span class="dot" style="background:${S.mcpFound?"var(--green)":"var(--amber)"}"></span><b class="${S.mcpFound?"ok":""}">${S.mcpFound?"工具已就绪":"未定位到自身 exe 路径"}</b></p>
   <p class="dim" style="margin-top:6px">MCP Server 是 stdio 进程，由 AI Agent 按配置以 cormorant.exe mcp 拉起，GUI 内不常驻监听，没有网络地址，配的是本地 exe 路径加 mcp 子命令。${S.mcpFound?"":"未能定位自身路径，请把配置里的 command 改成 cormorant.exe 的实际路径。"}</p>
@@ -287,7 +287,8 @@ function render(){ if(!S) return; const m=$("main");
   <textarea id="mcpCfg" readonly style="width:100%;min-height:130px" class="mono">${esc(cfg)}</textarea>
   <div class="row" style="margin-top:12px"><button class="btn pri" onclick="copyCfg()">复制配置 JSON</button>
   <span class="dim">profile 可改 readonly（只读）/ standard（默认）/ full（含敏感工具）</span></div>
-  <div class="dim" style="margin-top:14px;line-height:1.9">步骤：1. 点「复制配置 JSON」；2. 打开你的 agent 的 MCP 配置（如 WorkBuddy / CodeBuddy / Trae 的 MCP 设置）；3. 把 cormorant 这一段合并进 mcpServers，并把 --allow-read-root 后面的占位路径改成你的真实工作区目录（盘符绝对路径，Agent 用 paths 扫本地文件必须落在该目录内；可重复添加多个；纯内联 inputs 不需要）；4. 重启或刷新 agent，工具列表出现 analyze、list_findings 等即配好。</div></div>
+  <div class="dim" style="margin-top:10px;line-height:1.9">raw 开关（默认都关，需要时加进 args）：<span class="mono">--allow-raw-values</span> 放行敏感规则原始 value/meta（非敏感端点默认可见）；<span class="mono">--allow-raw-evidence</span> 放行 get_evidence 原始 context/req_url。两个开关独立，只在可信 agent 场景开启。多对话可同时挂同一 mcp.db，各自开工 set_target 按目标分区；也可加 <span class="mono">--target 域名</span> 预绑。</div>
+  <div class="dim" style="margin-top:14px;line-height:1.9">步骤：1. 点「复制配置 JSON」；2. 打开你的 agent 的 MCP 配置（如 WorkBuddy / CodeBuddy / Trae 的 MCP 设置）；3. 把 cormorant 这一段合并进 mcpServers，--allow-read-root 已填本机桌面真实路径（Agent 用 paths 扫本地文件必须落在该目录内；可改成你的工作区目录或重复添加多个；纯内联 inputs 不需要）；4. 重启或刷新 agent，工具列表出现 analyze、list_findings 等即配好。</div></div>
   <div class="panel"><h3>工具分级（${MCP_TOOLS.length} 个）</h3>
   <table><thead><tr><th>工具</th><th>等级</th><th>说明</th></tr></thead><tbody>
   ${MCP_TOOLS.map(t=>`<tr style="cursor:default"><td class="mono"><span class="dot" style="background:${t[1]==='sensitive'?'var(--red)':t[1]==='write'?'var(--amber)':'var(--blue)'}"></span>${t[0]}</td><td><span class="pill" style="margin:0;color:${t[1]==='sensitive'?'#ff8f88':t[1]==='write'?'var(--amber)':'#7db4ff'}">${t[1]}</span></td><td class="dim">${esc(t[2])}</td></tr>`).join("")}

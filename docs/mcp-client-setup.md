@@ -107,7 +107,7 @@ MCP 通过 `app.Open` → `secretstore.LoadFingerprintService()` 读取 HMAC 密
 | `--max-running` | 默认 `4`，须 `>=1` | 允许同时处于 `pending`+`running` 的任务数上限，达到上限 `analyze` 返回 `TOO_MANY_RUNNING_TASKS`。 |
 | `--max-query-rows` | 默认 `2000`，范围 `100..50000` | 单次 `list_tasks`/`list_findings` 内存 keyset 查询行数硬预算（SQL `Limit=rem+1`）。超限返回 `RESULT_SET_TOO_LARGE`，**不返回截断部分页**。 |
 | `--query-timeout` | 默认 `5s`，范围 `1s..30s` | 工具数据库查询统一超时（Go duration 格式，如 `5s`、`10s`），超时返回 `QUERY_TIMEOUT`。 |
-| `--min-confidence` | 默认 `0`，范围 `0..100` | 引擎最低置信度阈值（**启动全局配置**）。调高会全局丢弃低于该值的候选（影响低置信 `location_reference`/`configured_url`/`bare_url_reference` 等）。验收样本预期默认在 `0` 下测量，若希望保留全部低置信观察项请保持默认 `0`；想只看高置信端点，建议 Agent 在 `list_findings` 参数里传 `min_confidence` 或根据 `match_confidence`/`meta.source_kind` 筛选，而不是改启动全局阈值。 |
+| `--min-confidence` | 默认 `0`，范围 `0..100` | 引擎最低置信度阈值（**启动全局配置**）。调高会全局丢弃低于该值的候选（影响低置信 `location_reference`/`configured_url`/`bare_url_reference` 等）。验收样本预期默认在 `0` 下测量，若希望保留全部低置信观察项请保持默认 `0`；想只看高置信端点，建议 Agent 在 `list_findings` 参数里传 `min_confidence` 或根据 `match_confidence`/`meta.source_kind` 筛选，而不是改启动全局阈值。端点分档：HAR 实测与真调用（JS fetch、Python requests.post 等）88 起，裸字面量（注释/配置/赋值里的路径）最高 66；阈值建议 ≤60 保留裸字面量线索，70 只筛真调用/HAR 高置信接口。 |
 | `--hide-tentative` | 默认 `false` | 启动全局丢弃 `tentative`（待确认）线索。样本中 `location_reference`、`configured_url`、部分 `bare_url_reference` 的 `tentative=true`，开启后这些会被过滤，因此核对完整样本预期时请保持 `false`。 |
 | `--no-context` | 默认 `false` | 引擎不生成上下文片段（开启后 `Evidence.context` 可能为空字符串，影响证据复核；**默认应保持 `false`**）。 |
 | `--audit-max-bytes` | 默认 `16 MiB`（`16777216`），范围 `65536..1073741824` | 活跃审计文件超容后轮转大小阈值（字节整数）。 |

@@ -139,8 +139,17 @@ func (s *Service) runReportGate(ctx context.Context, items []ReportItem, opts Ga
 	seen := map[domain.DedupKey]bool{}
 	err := s.withReadTx(ctx, func(uow domain.UnitOfWork) error {
 		for _, it := range items {
-			dup := seen[it.Key]
-			seen[it.Key] = true
+			// 同等价类的两个来源键是同一条发现，待交集合里算重复。
+			group, gerr := expandKeyGroup(ctx, uow, []domain.DedupKey{it.Key})
+			if gerr != nil {
+				return gerr
+			}
+			rep := it.Key
+			if len(group) > 0 {
+				rep = group[0]
+			}
+			dup := seen[rep]
+			seen[rep] = true
 			state, checks, err := gateItem(ctx, uow, it, dup, minSev, looseRules, ruleNames)
 			if err != nil {
 				return err
@@ -287,9 +296,29 @@ func gateItem(ctx context.Context, uow domain.UnitOfWork, it ReportItem, dup boo
 		return GateItemState{Key: it.Key}, checks, nil
 	}
 
+	// 双状态按等价类合并读：传组内任意来源键结论一致，旧库组内
+	// 状态冲突时按 mergeGroupState 确定性合并，不因选键不同翻结论。
+	_, grecs, gerr := groupRecords(ctx, uow, []domain.DedupKey{it.Key})
+	if gerr != nil {
+		return GateItemState{}, nil, gerr
+	}
+	aiV, humanV, mergedReport := mergeGroupState(grecs)
+	mergedVerdict := aiV
+	if humanV != "" {
+		mergedVerdict = humanV
+	}
 	state := GateItemState{
 		Key: rec.Key, RuleID: rec.RuleID, Severity: rec.Severity,
-		Verdict: rec.EffectiveVerdict(), ReportStatus: rec.ReportStatus,
+		Verdict: mergedVerdict, ReportStatus: mergedReport,
+	}
+	// 证据出处组内任一来源有即可（与 MarkVerdict confirmed 口径一致）。
+	if rec.EvidenceRef == "" {
+		for _, gr := range grecs {
+			if gr.EvidenceRef != "" {
+				rec.EvidenceRef = gr.EvidenceRef
+				break
+			}
+		}
 	}
 
 	// 关联 finding 提供置信/降级标记；缺失时相关检查按无法核验打回，
@@ -352,11 +381,11 @@ func gateItem(ctx context.Context, uow domain.UnitOfWork, it ReportItem, dup boo
 	}
 	gateTextChecks(add, it, rec.RuleID, firstNonEmpty(ruleNames[rec.RuleID], category), description)
 
-	if rec.ReportStatus == domain.ReportNone || rec.ReportStatus == domain.ReportReady {
+	if state.ReportStatus == domain.ReportNone || state.ReportStatus == domain.ReportReady {
 		add("report_status", true, "", "")
 	} else {
 		add("report_status", false, GateOwnerOperator,
-			fmt.Sprintf("报告进度已是 %s，不能再走就绪门禁：核对是否重复提交，或先重置为 none", rec.ReportStatus))
+			fmt.Sprintf("报告进度已是 %s，不能再走就绪门禁：核对是否重复提交，或先重置为 none", state.ReportStatus))
 	}
 	return state, checks, nil
 }

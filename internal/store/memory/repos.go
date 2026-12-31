@@ -42,6 +42,7 @@ var (
 	_ domain.RelationshipRepository = relRepo{}
 	_ domain.AuditEventRepository   = auditRepo{}
 	_ domain.RegistryRepository     = registryRepo{}
+	_ domain.TargetRepository       = targetRepo{}
 )
 
 func (r taskRepo) Create(ctx context.Context, t *domain.ScanTask) error {
@@ -95,6 +96,9 @@ func (r taskRepo) List(ctx context.Context, f domain.TaskFilter) ([]*domain.Scan
 		if len(f.Statuses) > 0 && !containsStatus(f.Statuses, t.Status()) {
 			continue
 		}
+		if f.Target != "" && taskTarget(t) != f.Target {
+			continue
+		}
 		c, err := cloneTask(t)
 		if err != nil {
 			return nil, err
@@ -140,6 +144,91 @@ func (r taskRepo) Save(ctx context.Context, t *domain.ScanTask) error {
 	}
 	r.u.w.tasks[id] = c
 	return nil
+}
+
+// taskTarget 任务目标归一：空视为 unassigned（与 sqlite 落库口径一致）。
+func taskTarget(t *domain.ScanTask) string {
+	if t.Target() == "" {
+		return "unassigned"
+	}
+	return t.Target()
+}
+
+// RetargetUnassigned 认领暂存任务（与 sqlite 同语义）。
+func (r taskRepo) RetargetUnassigned(ctx context.Context, target string) (int, error) {
+	unlock, err := r.u.beginOp(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	if target == "" || target == "unassigned" {
+		return 0, fmt.Errorf("%w: target 必填且不能为 unassigned", domain.ErrInvalidArgument)
+	}
+	n := 0
+	for id, t := range r.u.w.tasks {
+		if taskTarget(t) != "unassigned" {
+			continue
+		}
+		rec := t.Record()
+		rec.Target = target
+		nt, err := domain.ScanTaskFromLegacyRecord(rec)
+		if err != nil {
+			return 0, err
+		}
+		r.u.w.tasks[id] = nt
+		n++
+	}
+	return n, nil
+}
+
+// ---- TargetRepository ----
+
+type targetRepo struct{ u *unit }
+
+func (r targetRepo) Upsert(ctx context.Context, rec domain.TargetRecord) error {
+	unlock, err := r.u.beginOp(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if rec.Name == "" {
+		return fmt.Errorf("%w: target name 必填", domain.ErrInvalidArgument)
+	}
+	if rec.UpdatedAt.IsZero() {
+		rec.UpdatedAt = time.Now()
+	}
+	if r.u.w.targets == nil {
+		r.u.w.targets = map[string]domain.TargetRecord{}
+	}
+	r.u.w.targets[rec.Name] = rec
+	return nil
+}
+
+func (r targetRepo) Get(ctx context.Context, name string) (*domain.TargetRecord, error) {
+	unlock, err := r.u.beginOp(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	rec, ok := r.u.w.targets[name]
+	if !ok {
+		return nil, domain.ErrNotFound
+	}
+	return &rec, nil
+}
+
+func (r targetRepo) List(ctx context.Context) ([]domain.TargetRecord, error) {
+	unlock, err := r.u.beginOp(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	out := make([]domain.TargetRecord, 0, len(r.u.w.targets))
+	for _, rec := range r.u.w.targets {
+		out = append(out, rec)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
 }
 
 // Delete 见 domain.TaskRepository 契约（B3/B4），实现见 delete.go。
@@ -296,6 +385,12 @@ func (r findingRepo) List(ctx context.Context, f domain.FindingFilter) ([]*domai
 		}
 		if f.MinConfidence > 0 && rec.MatchConfidence < f.MinConfidence {
 			continue
+		}
+		if f.Target != "" {
+			tk, ok := r.u.w.tasks[rec.TaskID]
+			if !ok || taskTarget(tk) != f.Target {
+				continue
+			}
 		}
 		if (len(f.Verdicts) > 0 || len(f.ReportStatuses) > 0) &&
 			!r.matchRegistryState(rec.ID, f.Verdicts, f.ReportStatuses) {

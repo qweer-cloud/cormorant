@@ -20,6 +20,7 @@ import (
 // TaskFilter 任务查询条件。
 type TaskFilter struct {
 	Statuses []TaskStatus // 空 = 不限
+	Target   string       // 空 = 不限；"unassigned" 只看未声明暂存
 	Limit    int          // 0 = 不限
 }
 
@@ -30,7 +31,8 @@ type FindingFilter struct {
 	Tiers         []Tier
 	Severities    []Severity
 	Statuses      []FindingStatus
-	MinConfidence int // 0 = 不限
+	MinConfidence int    // 0 = 不限
+	Target        string // 空 = 不限；按所属任务 target 过滤
 	Limit         int
 	// Verdicts / ReportStatuses 按跨任务注册表双状态过滤（批次 2）：
 	// 经 finding_dedup_links 关联，任一关联键命中即保留该 Finding。
@@ -68,6 +70,8 @@ type TaskRepository interface {
 	List(ctx context.Context, f TaskFilter) ([]*ScanTask, error)
 	// Save 持久化任务状态变化与进度（与数据写入同事务的语义由 UnitOfWork 表达）。
 	Save(ctx context.Context, t *ScanTask) error
+	// RetargetUnassigned 把 unassigned 暂存任务认领到 target，返回迁移条数。
+	RetargetUnassigned(ctx context.Context, target string) (int, error)
 	// Delete 是 task rm 的唯一业务入口（B3 契约）。调用方须在同一
 	// UnitOfWork 事务内调用。原子性语义（F3 定案）：
 	//   - 语句级：实现须保证下列各步整体原子——任一步失败不得留下部分删除；
@@ -171,6 +175,23 @@ type RegistryRepository interface {
 	Save(ctx context.Context, rec RegistryRecord) error
 	// KeysByFinding 列出某 Finding 关联的全部去重键（旧 Finding 可能为空）。
 	KeysByFinding(ctx context.Context, findingID FindingID) ([]DedupKey, error)
+	// FindingsByKey 列出某去重键关联的全部 Finding（等价类展开用：
+	// 同一 finding 的多个来源键互为等价，状态操作作用于整组）。
+	FindingsByKey(ctx context.Context, key DedupKey) ([]FindingID, error)
+}
+
+// TargetRecord 目标分区登记（进度备注供 agent 重连续作）。任务/发现条数由查询聚合，不存冗余计数。
+type TargetRecord struct {
+	Name      string
+	Note      string
+	UpdatedAt time.Time
+}
+
+// TargetRepository 目标登记仓储。
+type TargetRepository interface {
+	Upsert(ctx context.Context, rec TargetRecord) error
+	Get(ctx context.Context, name string) (*TargetRecord, error)
+	List(ctx context.Context) ([]TargetRecord, error)
 }
 
 // UnitOfWork 一个事务边界内的全部仓储访问。Commit/Rollback 结束事务。
@@ -191,6 +212,7 @@ type UnitOfWork interface {
 	Relationships() RelationshipRepository
 	Audit() AuditEventRepository
 	Registry() RegistryRepository
+	Targets() TargetRepository
 	Commit() error
 	Rollback() error
 }

@@ -67,6 +67,9 @@ func renderTable(w io.Writer, rep *Report) (err error) {
 		} else {
 			fmt.Fprintln(bw, "未发现敏感信息。")
 		}
+		if rep.ResultsDB != "" {
+			fmt.Fprintf(bw, "已写入库 results_db: %s\n", rep.ResultsDB)
+		}
 		return nil
 	}
 
@@ -182,6 +185,9 @@ func renderTable(w io.Writer, rep *Report) (err error) {
 	}
 	if hasPlaceholder {
 		fmt.Fprintln(bw, "提示: 标记“占位示例”的常见于示例域名或占位符，可用 --min-confidence 60 过滤。")
+	}
+	if rep.ResultsDB != "" {
+		fmt.Fprintf(bw, "已写入库 results_db: %s\n", rep.ResultsDB)
 	}
 	return nil
 }

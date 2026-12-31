@@ -13,13 +13,13 @@
 > 图片说明：以上为云端 Chromium 渲染的界面图，渲染的是与实机 WebView2 相同的内嵌前端代码（`internal/gui/ui.html`），数据为 `examples/try-me.txt` 风格的构造示例（假端点、打码假秘密），不是 Windows 实机截图；字体与窗口边框在实机上可能略有差异。
 
 - 平台：**Windows 11**（唯一支持平台；其他系统/版本未开发）
-- 版本：v0.3.0
+- 版本：v0.3.4
 - 联网：默认不联网，无需管理员权限
 - 定位：离线提取 + 线索台账，**不是漏洞扫描器**——不发包、不爬取、不做未授权重放；端点只是候选清单，能否调通需人工按授权验证
 
 ## 下载与快速开始
 
-1. 在 Releases 下载 `cormorant-v0.3.0-windows-amd64.zip`（发布时以实际附件名为准），核对 SHA256 后解压。里面只有一个 `cormorant.exe`，放任意目录即可，无需安装。
+1. 在 Releases 下载 `cormorant-v0.3.4-windows-amd64.zip`（发布时以实际附件名为准），核对 SHA256 后解压。里面只有一个 `cormorant.exe`，放任意目录即可，无需安装。
 2. **双击 `cormorant.exe`** 打开 GUI；命令行子命令走 CLI；`cormorant.exe mcp` 给 AI Agent 调用。
 3. 先扫自带假秘密样本验证能跑（PowerShell，在 exe 所在目录）：
 
@@ -92,7 +92,7 @@ go build -trimpath -ldflags="-H windowsgui" -o cormorant.exe ./cmd/cormorant
 
 ## MCP 接入（给 AI Agent）
 
-同一 exe 以 `mcp` 子命令提供本地 stdio MCP Server，11 个工具（`analyze`、`get_task_status`、`cancel_task`、`list_tasks`、`list_findings`、`get_finding`、`get_evidence`、`list_rules`、`list_finding_status`、`check_report_gate`、`mark_finding_status`；`--read-only` 下只注册 8 个查询工具）。本地静态扫描，不发攻击包、不做网络探测。
+同一 exe 以 `mcp` 子命令提供本地 stdio MCP Server，14 个工具（`set_target`、`list_targets`、`get_context`、`analyze`、`get_task_status`、`cancel_task`、`list_tasks`、`list_findings`、`get_finding`、`get_evidence`、`list_rules`、`list_finding_status`、`check_report_gate`、`mark_finding_status`；`--read-only` 下只注册 8 个查询工具）。本地静态扫描，不发攻击包、不做网络探测。
 
 MCP 客户端配置示例（路径改成你的实际路径）：
 

@@ -52,7 +52,7 @@ var errorRetryable = map[string]bool{
 }
 
 var errorDetailsWhitelist = map[string]map[string]bool{
-	"INVALID_ARGUMENT":          {"field": true, "reason": true, "limit_min": true, "limit_max": true, "allowed_values": true, "invalid_categories": true, "task_id": true},
+	"INVALID_ARGUMENT":          {"field": true, "reason": true, "limit_min": true, "limit_max": true, "allowed_values": true, "invalid_categories": true, "task_id": true, "current_target": true, "detected_target": true, "what_happened": true, "stored": true, "next": true},
 	"INVALID_CURSOR":            {"reason": true},
 	"PERMISSION_DENIED":         {"required_scope": true, "how_to_enable": true},
 	"PATH_FORBIDDEN":            {"path_index": true, "reason": true, "allowed_roots": true, "how_to_enable": true},

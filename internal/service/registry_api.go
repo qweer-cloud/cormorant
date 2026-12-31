@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -27,26 +28,31 @@ const (
 
 // RegistryDTO 注册表行视图（Raw-First：含完整原始值与规范化来源）。
 type RegistryDTO struct {
-	Key            domain.DedupKey     `json:"dedup_key"`
-	RuleID         string              `json:"rule_id"`
-	SourceID       string              `json:"source_id"`
-	Value          string              `json:"value"`
-	Category       string              `json:"category,omitempty"`
-	Severity       domain.Severity     `json:"severity,omitempty"`
-	FirstSeen      time.Time           `json:"first_seen"`
-	LastSeen       time.Time           `json:"last_seen"`
-	SeenCount      int                 `json:"seen_count"`
-	FirstTaskID    domain.TaskID       `json:"first_task_id,omitempty"`
-	LastTaskID     domain.TaskID       `json:"last_task_id,omitempty"`
-	LastFindingID  domain.FindingID    `json:"last_finding_id,omitempty"`
-	Verdict        domain.Verdict      `json:"verdict"` // 生效真实性（人优先）
-	AIVerdict      domain.Verdict      `json:"ai_verdict"`
-	AINote         string              `json:"ai_note,omitempty"`
-	HumanVerdict   domain.Verdict      `json:"human_verdict,omitempty"`
-	HumanNote      string              `json:"human_note,omitempty"`
-	ReportStatus   domain.ReportStatus `json:"report_status"`
-	EvidenceRef    string              `json:"evidence_ref,omitempty"`
-	LastEntryIndex *int                `json:"last_entry_index,omitempty"`
+	Key           domain.DedupKey     `json:"dedup_key"`
+	RuleID        string              `json:"rule_id"`
+	SourceID      string              `json:"source_id"`
+	Value         string              `json:"value"`
+	Category      string              `json:"category,omitempty"`
+	Severity      domain.Severity     `json:"severity,omitempty"`
+	FirstSeen     time.Time           `json:"first_seen"`
+	LastSeen      time.Time           `json:"last_seen"`
+	SeenCount     int                 `json:"seen_count"`
+	FirstTaskID   domain.TaskID       `json:"first_task_id,omitempty"`
+	LastTaskID    domain.TaskID       `json:"last_task_id,omitempty"`
+	LastFindingID domain.FindingID    `json:"last_finding_id,omitempty"`
+	Verdict       domain.Verdict      `json:"verdict"` // 生效真实性（人优先）
+	AIVerdict     domain.Verdict      `json:"ai_verdict"`
+	AINote        string              `json:"ai_note,omitempty"`
+	HumanVerdict  domain.Verdict      `json:"human_verdict,omitempty"`
+	HumanNote     string              `json:"human_note,omitempty"`
+	ReportStatus  domain.ReportStatus `json:"report_status"`
+	EvidenceRef   string              `json:"evidence_ref,omitempty"`
+	// GroupKey 等价类代表键（组内最小键）：同一 finding 在多个来源文件
+	// 出现时每来源一个 dedup_key，互为等价，状态操作传任意一个作用于
+	// 整组；SourceCount 为组内来源数。双状态字段为整组合并值。
+	GroupKey       domain.DedupKey `json:"group_key,omitempty"`
+	SourceCount    int             `json:"source_count,omitempty"`
+	LastEntryIndex *int            `json:"last_entry_index,omitempty"`
 }
 
 func registryDTO(r domain.RegistryRecord) RegistryDTO {
@@ -62,6 +68,155 @@ func registryDTO(r domain.RegistryRecord) RegistryDTO {
 	}
 }
 
+// ---- 等价类（同一 finding 的多来源键）----
+//
+// dedup_key 含来源：同一端点在 6 个文件出现 = 6 个键、6 行注册表。
+// 但双状态（真实性/报告进度）是对"这个发现"的判断，不是对某个文件
+// 出现位置的判断，逐键独立状态只会制造"传哪个键"的歧义和状态漂移。
+// 因此状态操作按等价类处理：经 finding_dedup_links 共享同一 finding
+// 的键互为等价（传递闭包，覆盖重扫新增来源），传任意一个作用于整组，
+// 读取返回整组合并状态。键本身不改：来源仍进键，不同目标/不同文件
+// 的同名路径不会被误合并（规范键 hash(rule+value) 会把两所学校同名
+// /Logon.do 并成一条，那是错的）；旧库已标记状态原样保留，组内冲突
+// 按合并规则读（见 mergeGroupState），下一次标记整组写齐自愈。
+
+// expandKeyGroup 把入参键展开为等价类全集（排序后返回，确定性）。
+func expandKeyGroup(ctx context.Context, uow domain.UnitOfWork, keys []domain.DedupKey) ([]domain.DedupKey, error) {
+	seen := map[domain.DedupKey]bool{}
+	seenFinding := map[domain.FindingID]bool{}
+	queue := dedupeKeys(keys)
+	for len(queue) > 0 {
+		key := queue[0]
+		queue = queue[1:]
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if len(seen) > 10000 {
+			return nil, fmt.Errorf("%w: 等价类键数异常（>10000），拒绝展开", domain.ErrInvalidArgument)
+		}
+		fids, err := uow.Registry().FindingsByKey(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		for _, fid := range fids {
+			if seenFinding[fid] {
+				continue
+			}
+			seenFinding[fid] = true
+			ks, err := uow.Registry().KeysByFinding(ctx, fid)
+			if err != nil {
+				return nil, err
+			}
+			queue = append(queue, ks...)
+		}
+	}
+	out := make([]domain.DedupKey, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
+}
+
+// groupRecords 取等价类全部注册表行（键不存在时 ErrNotFound，与单键语义一致）。
+func groupRecords(ctx context.Context, uow domain.UnitOfWork, keys []domain.DedupKey) ([]domain.DedupKey, []domain.RegistryRecord, error) {
+	group, err := expandKeyGroup(ctx, uow, keys)
+	if err != nil {
+		return nil, nil, err
+	}
+	recs := make([]domain.RegistryRecord, 0, len(group))
+	for _, k := range group {
+		rec, err := uow.Registry().Get(ctx, k)
+		if err != nil {
+			return nil, nil, err
+		}
+		recs = append(recs, *rec)
+	}
+	return group, recs, nil
+}
+
+// partitionGroups 把入参键按等价类分组（同组键只出现一次），
+// 每组返回展开后的键集与行。批量标记多个不同发现时逐组判规则，
+// 不能把不同发现的合并状态混在一起判。
+func partitionGroups(ctx context.Context, uow domain.UnitOfWork, keys []domain.DedupKey) ([][]domain.DedupKey, [][]domain.RegistryRecord, error) {
+	var groups [][]domain.DedupKey
+	var allRecs [][]domain.RegistryRecord
+	claimed := map[domain.DedupKey]bool{}
+	for _, k := range dedupeKeys(keys) {
+		if claimed[k] {
+			continue
+		}
+		group, recs, err := groupRecords(ctx, uow, []domain.DedupKey{k})
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, gk := range group {
+			claimed[gk] = true
+		}
+		groups = append(groups, group)
+		allRecs = append(allRecs, recs)
+	}
+	return groups, allRecs, nil
+}
+
+// reportRank 报告进度合并排序：越靠后越"已推进"，终态最高。
+func reportRank(s domain.ReportStatus) int {
+	switch s {
+	case domain.ReportReady:
+		return 1
+	case domain.ReportSubmitted:
+		return 2
+	case domain.ReportAccepted, domain.ReportRejected, domain.ReportDuplicate:
+		return 3
+	}
+	return 0
+}
+
+// mergeGroupState 合并等价类双状态（旧库组内冲突时的确定性读法）：
+// 人的裁决取最近一次（人优先于 AI 的既有规则不变），AI 标记取最近
+// 一次，报告进度取推进最远者（已提交不能被同组未提交行拉回）。
+func mergeGroupState(recs []domain.RegistryRecord) (ai, human domain.Verdict, report domain.ReportStatus) {
+	var aiAt, humanAt, reportAt *time.Time
+	report = domain.ReportNone
+	for _, r := range recs {
+		if r.AIVerdict != "" && (aiAt == nil || (r.AIVerdictAt != nil && r.AIVerdictAt.After(*aiAt))) {
+			ai, aiAt = r.AIVerdict, r.AIVerdictAt
+		}
+		if r.HumanVerdict != "" && (humanAt == nil || (r.HumanVerdictAt != nil && r.HumanVerdictAt.After(*humanAt))) {
+			human, humanAt = r.HumanVerdict, r.HumanVerdictAt
+		}
+		if reportRank(r.ReportStatus) > reportRank(report) ||
+			(reportRank(r.ReportStatus) == reportRank(report) && r.ReportStatusAt != nil &&
+				(reportAt == nil || r.ReportStatusAt.After(*reportAt))) {
+			report, reportAt = r.ReportStatus, r.ReportStatusAt
+		}
+	}
+	if ai == "" {
+		ai = domain.VerdictPending
+	}
+	return ai, human, report
+}
+
+// applyGroupState 把合并状态写进 DTO（GroupKey/SourceCount 一并填）。
+func applyGroupState(dto *RegistryDTO, group []domain.DedupKey, recs []domain.RegistryRecord) {
+	ai, human, report := mergeGroupState(recs)
+	dto.AIVerdict, dto.HumanVerdict, dto.ReportStatus = ai, human, report
+	dto.Verdict = ai
+	if human != "" {
+		dto.Verdict = human
+	}
+	if len(group) > 0 {
+		dto.GroupKey = group[0]
+		dto.SourceCount = len(group)
+	}
+	for _, r := range recs {
+		if dto.EvidenceRef == "" && r.EvidenceRef != "" {
+			dto.EvidenceRef = r.EvidenceRef
+		}
+	}
+}
+
 // ListRegistry 查询跨任务注册表（可按生效真实性/报告进度/规则/任务过滤）。
 func (s *Service) ListRegistry(ctx context.Context, f domain.RegistryFilter) ([]RegistryDTO, error) {
 	var out []RegistryDTO
@@ -71,7 +226,13 @@ func (s *Service) ListRegistry(ctx context.Context, f domain.RegistryFilter) ([]
 			return err
 		}
 		for _, r := range recs {
-			out = append(out, registryDTO(r))
+			dto := registryDTO(r)
+			group, grecs, err := groupRecords(ctx, uow, []domain.DedupKey{r.Key})
+			if err != nil {
+				return err
+			}
+			applyGroupState(&dto, group, grecs)
+			out = append(out, dto)
 		}
 		return nil
 	})
@@ -90,6 +251,11 @@ func (s *Service) GetRegistry(ctx context.Context, key domain.DedupKey) (*Regist
 			return err
 		}
 		d := registryDTO(*rec)
+		group, grecs, err := groupRecords(ctx, uow, []domain.DedupKey{key})
+		if err != nil {
+			return err
+		}
+		applyGroupState(&d, group, grecs)
 		out = &d
 		return nil
 	})
@@ -115,28 +281,50 @@ func (s *Service) MarkVerdict(ctx context.Context, keys []domain.DedupKey, verdi
 	var out []RegistryDTO
 	err := s.withTx(ctx, func(uow domain.UnitOfWork) error {
 		now := time.Now()
-		for _, key := range dedupeKeys(keys) {
-			rec, err := uow.Registry().Get(ctx, key)
-			if err != nil {
-				return err
+		// 等价类展开：传任意一个来源键，整组一起标记。
+		groups, allRecs, err := partitionGroups(ctx, uow, keys)
+		if err != nil {
+			return err
+		}
+		if verdict == domain.VerdictConfirmed {
+			for gi, grecs := range allRecs {
+				hasEvidence := false
+				for _, r := range grecs {
+					if r.EvidenceRef != "" {
+						hasEvidence = true
+						break
+					}
+				}
+				if !hasEvidence {
+					return fmt.Errorf("%w: dedup_key=%s", ErrConfirmedNeedsEvidence, groups[gi][0])
+				}
 			}
-			if verdict == domain.VerdictConfirmed && rec.EvidenceRef == "" {
-				return fmt.Errorf("%w: dedup_key=%s", ErrConfirmedNeedsEvidence, key)
+		}
+		for gi, group := range groups {
+			grecs := allRecs[gi]
+			for i, key := range group {
+				rec := &grecs[i]
+				from := rec.EffectiveVerdict()
+				if actor == MarkActorHuman {
+					rec.HumanVerdict, rec.HumanVerdictAt, rec.HumanNote = verdict, &now, note
+				} else {
+					rec.AIVerdict, rec.AIVerdictAt, rec.AINote = verdict, &now, note
+				}
+				if err := uow.Registry().Save(ctx, *rec); err != nil {
+					return err
+				}
+				if err := s.audit(uow, ctx, domain.AuditFindingVerdictChanged, "finding_registry", string(key),
+					map[string]string{"actor": string(actor), "from": string(from), "to": string(verdict)}); err != nil {
+					return err
+				}
 			}
-			from := rec.EffectiveVerdict()
-			if actor == MarkActorHuman {
-				rec.HumanVerdict, rec.HumanVerdictAt, rec.HumanNote = verdict, &now, note
-			} else {
-				rec.AIVerdict, rec.AIVerdictAt, rec.AINote = verdict, &now, note
+			// 返回 DTO 带等价类字段（GroupKey/SourceCount/合并状态），
+			// 与 ListRegistry/GetRegistry 一致，调用方才能按组折叠。
+			for i := range group {
+				dto := registryDTO(grecs[i])
+				applyGroupState(&dto, group, grecs)
+				out = append(out, dto)
 			}
-			if err := uow.Registry().Save(ctx, *rec); err != nil {
-				return err
-			}
-			if err := s.audit(uow, ctx, domain.AuditFindingVerdictChanged, "finding_registry", string(key),
-				map[string]string{"actor": string(actor), "from": string(from), "to": string(verdict)}); err != nil {
-				return err
-			}
-			out = append(out, registryDTO(*rec))
 		}
 		return nil
 	})
@@ -174,25 +362,38 @@ func (s *Service) markReport(ctx context.Context, keys []domain.DedupKey, status
 	var out []RegistryDTO
 	err := s.withTx(ctx, func(uow domain.UnitOfWork) error {
 		now := time.Now()
-		for _, key := range dedupeKeys(keys) {
-			rec, err := uow.Registry().Get(ctx, key)
-			if err != nil {
-				return err
-			}
-			from := rec.ReportStatus
-			if from != status && !domain.CanTransitionReport(from, status) {
+		// 等价类展开：流转合法性逐组按合并进度判，整组一起写。
+		groups, allRecs, err := partitionGroups(ctx, uow, keys)
+		if err != nil {
+			return err
+		}
+		for gi, grecs := range allRecs {
+			_, _, merged := mergeGroupState(grecs)
+			if merged != status && !domain.CanTransitionReport(merged, status) {
 				return fmt.Errorf("%w: report_status %s -> %s 不合法（dedup_key=%s）",
-					domain.ErrInvalidTransition, from, status, key)
+					domain.ErrInvalidTransition, merged, status, groups[gi][0])
 			}
-			rec.ReportStatus, rec.ReportStatusAt = status, &now
-			if err := uow.Registry().Save(ctx, *rec); err != nil {
-				return err
+		}
+		for gi, group := range groups {
+			grecs := allRecs[gi]
+			for i, key := range group {
+				rec := &grecs[i]
+				from := rec.ReportStatus
+				rec.ReportStatus, rec.ReportStatusAt = status, &now
+				if err := uow.Registry().Save(ctx, *rec); err != nil {
+					return err
+				}
+				if err := s.audit(uow, ctx, domain.AuditFindingReportChanged, "finding_registry", string(key),
+					map[string]string{"via": via, "from": string(from), "to": string(status)}); err != nil {
+					return err
+				}
 			}
-			if err := s.audit(uow, ctx, domain.AuditFindingReportChanged, "finding_registry", string(key),
-				map[string]string{"via": via, "from": string(from), "to": string(status)}); err != nil {
-				return err
+			// 同 MarkVerdict：返回带等价类字段，视图与 list 一致。
+			for i := range group {
+				dto := registryDTO(grecs[i])
+				applyGroupState(&dto, group, grecs)
+				out = append(out, dto)
 			}
-			out = append(out, registryDTO(*rec))
 		}
 		return nil
 	})

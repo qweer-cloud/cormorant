@@ -247,3 +247,99 @@ func TestRegistryConfirmedNeedsEvidence(t *testing.T) {
 		t.Errorf("回填应幂等: n=%d err=%v", n, err)
 	}
 }
+
+// 回归（0.3.3）：同一端点在 6 个 source 文件出现 = 6 个 dedup_key，
+// 但双状态按等价类处理：传任意一个键标记整组生效，门禁换键结论
+// 一致，同组两个键进待交集合算重复。旧键不作废、不需要集齐。
+func TestRegistryEquivalentKeysMultiSource(t *testing.T) {
+	bothServices(t, func(t *testing.T, s *service.Service) {
+		ctx := context.Background()
+		dir := t.TempDir()
+		for i := 0; i < 6; i++ {
+			name := filepath.Join(dir, string(rune('a'+i))+".py")
+			content := "import requests\nrequests.post(\"/jsxsd/Logon.do\", data={})\n"
+			if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		scanDir(t, s, dir)
+		list, err := s.ListRegistry(ctx, domain.RegistryFilter{RuleIDs: []string{"js_api_endpoint"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []service.RegistryDTO
+		for _, r := range list {
+			if r.Value == "/jsxsd/Logon.do" {
+				rows = append(rows, r)
+			}
+		}
+		if len(rows) != 6 {
+			t.Fatalf("同端点 6 来源应有 6 行注册表，got %d (%+v)", len(rows), list)
+		}
+		for _, r := range rows {
+			if r.SourceCount != 6 || r.GroupKey != rows[0].GroupKey {
+				t.Fatalf("等价类字段异常: %+v", r)
+			}
+		}
+		// 只传最后一个键标 confirmed，整组生效。
+		marked, err := s.MarkVerdict(ctx, []domain.DedupKey{rows[5].Key},
+			domain.VerdictConfirmed, service.MarkActorAI, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 回归（0.3.4）：mark 返回 DTO 必须带等价类字段，否则上层
+		// 折叠不出组，6 行各 source_count=1 与 list 视图不一致。
+		if len(marked) != 6 {
+			t.Fatalf("mark 返回应含整组 6 行，got %d", len(marked))
+		}
+		for _, r := range marked {
+			if r.SourceCount != 6 || r.GroupKey != rows[0].GroupKey || r.Verdict != domain.VerdictConfirmed {
+				t.Fatalf("mark 返回等价类字段异常: %+v", r)
+			}
+		}
+		after, err := s.ListRegistry(ctx, domain.RegistryFilter{RuleIDs: []string{"js_api_endpoint"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, r := range after {
+			if r.Value == "/jsxsd/Logon.do" {
+				n++
+				if r.Verdict != domain.VerdictConfirmed {
+					t.Errorf("整组未同步: key=%s verdict=%s", r.Key, r.Verdict)
+				}
+			}
+		}
+		if n != 6 {
+			t.Fatalf("标记后行数 %d, want 6", n)
+		}
+		// 门禁传另一个键，verdict 检查应同样通过。
+		item := service.ReportItem{Key: rows[0].Key,
+			Title: "教务系统登录接口未授权访问", Summary: "证据见扫描出处，登录接口可未授权调用并返回会话。"}
+		res, err := s.CheckReportGate(ctx, []service.ReportItem{item}, service.GateOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range res.Checks {
+			if c.Check == "verdict" && !c.Pass {
+				t.Errorf("换键门禁 verdict 应通过: %+v", c)
+			}
+		}
+		// 同组两个键同时进待交集合 = 重复。
+		item2 := item
+		item2.Key = rows[1].Key
+		res, err = s.CheckReportGate(ctx, []service.ReportItem{item, item2}, service.GateOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dupFail := false
+		for _, c := range res.Checks {
+			if c.Check == "duplicate" && !c.Pass {
+				dupFail = true
+			}
+		}
+		if !dupFail {
+			t.Errorf("同组两键应报 duplicate: %+v", res.Checks)
+		}
+	})
+}

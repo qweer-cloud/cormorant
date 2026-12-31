@@ -18,6 +18,7 @@ import (
 // report_status=ready 不能手工设，只能带标题摘要走门禁、全过才写入。
 
 type ListFindingStatusInput struct {
+	Target         *string  `json:"target,omitempty"`
 	Verdicts       []string `json:"verdicts,omitempty"`
 	ReportStatuses []string `json:"report_statuses,omitempty"`
 	RuleIDs        []string `json:"rule_ids,omitempty"`
@@ -26,22 +27,27 @@ type ListFindingStatusInput struct {
 
 type FindingStatusItem struct {
 	DedupKey        string `json:"dedup_key"`
+	FindingID       string `json:"finding_id"`
 	RuleID          string `json:"rule_id"`
 	Category        string `json:"category"`
 	Severity        string `json:"severity"`
 	Verdict         string `json:"verdict"`
 	AIVerdict       string `json:"ai_verdict"`
-	HumanVerdict    string `json:"human_verdict"`
+	HumanVerdict    string `json:"human_verdict,omitempty"`
 	ReportStatus    string `json:"report_status"`
 	SeenCount       int    `json:"seen_count"`
 	FirstSeen       string `json:"first_seen"`
 	LastSeen        string `json:"last_seen"`
 	EvidencePresent bool   `json:"evidence_present"`
+	// SourceCount 同一发现的来源数（等价类大小）：>1 时 dedup_key 为
+	// 代表键，组内任意来源键传给 mark/gate 效果相同。
+	SourceCount int `json:"source_count"`
 }
 
 type ListFindingStatusOutput struct {
 	Items    []FindingStatusItem `json:"items"`
 	Returned int                 `json:"returned"`
+	Context  *contextHeader      `json:"context,omitempty"`
 }
 
 type ReportGateItemInput struct {
@@ -87,6 +93,7 @@ type ReportGateOutput struct {
 	MinSeverity string              `json:"min_severity"`
 	Items       []GateItemStateItem `json:"items"`
 	Checks      []GateCheckItem     `json:"checks"`
+	Context     *contextHeader      `json:"context,omitempty"`
 }
 
 type MarkFindingStatusInput struct {
@@ -103,17 +110,18 @@ type MarkFindingStatusInput struct {
 }
 
 type MarkFindingStatusOutput struct {
-	Items []FindingStatusItem `json:"items"`
-	Gate  *ReportGateOutput   `json:"gate"`
+	Items   []FindingStatusItem `json:"items"`
+	Gate    *ReportGateOutput   `json:"gate"`
+	Context *contextHeader      `json:"context,omitempty"`
 }
 
-var gateItemSchema = `{"type":"object","additionalProperties":false,"required":["dedup_key","title","summary"],"properties":{"dedup_key":{"type":"string","pattern":"^[0-9a-f]{32}$","description":"跨扫描稳定去重键（list_finding_status 返回）"},"title":{"type":"string","maxLength":500,"description":"报告标题：写清受影响对象与影响，裸规则名会被门禁打回"},"summary":{"type":"string","maxLength":4000,"description":"报告摘要：写清证据位置、泄露内容与可造成的影响"}}}`
+var gateItemSchema = `{"type":"object","additionalProperties":false,"required":["dedup_key","title","summary"],"properties":{"dedup_key":{"type":"string","pattern":"^[0-9a-f]{32}$","description":"去重键（多来源键等价，任意一个均可）"},"title":{"type":"string","maxLength":500,"description":"报告标题：写清受影响对象与影响，裸规则名会被门禁打回"},"summary":{"type":"string","maxLength":4000,"description":"报告摘要：写清证据位置、泄露内容与可造成的影响"}}}`
 
 var gateRoundProps = `"min_severity":{"type":"string","enum":["critical","high","medium","low","info"],"description":"严重度门槛，默认 medium（中危以下不进可交集合）；调低须人显式确认"},"round":{"type":"integer","minimum":1,"description":"当前改报告轮次，从 1 起，默认 1"},"prev_failures":{"type":"integer","minimum":0,"description":"上一轮门禁失败项数（failed），用于判断失败是否严格减少"},"prev_failed_ids":{"type":"array","maxItems":500,"items":{"type":"string","maxLength":128},"description":"上一轮失败项标识 failed_ids 原样回传，用于识别同问题重复"},"override":{"type":"boolean","description":"人显式要求继续改时传 true：解除 stop 并记录在输出，不绕过门禁、不能直接写 ready"}`
 
-var inputSchemaListFindingStatus = json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,"properties":{"verdicts":{"type":"array","maxItems":4,"items":{"type":"string","enum":["pending","confirmed","false_positive","ignored"]},"description":"按生效真实性过滤（人的裁决优先于 AI 标记）"},"report_statuses":{"type":"array","maxItems":6,"items":{"type":"string","enum":["none","ready","submitted","accepted","rejected","duplicate"]},"description":"按报告进度过滤（none 未进报告集合，ready 已过门禁待交）"},"rule_ids":{"type":"array","maxItems":32,"items":{"type":"string","maxLength":64},"description":"按规则 ID 过滤（取值见 list_rules 的 rule_id）"},"limit":{"type":"integer","minimum":1,"maximum":200,"description":"返回条数上限，默认 50"}}}`)
+var inputSchemaListFindingStatus = json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,"properties":{"target":{"type":"string","maxLength":253,"description":"可选目标分区，默认当前绑定目标，* 为全部"},"verdicts":{"type":"array","maxItems":4,"items":{"type":"string","enum":["pending","confirmed","false_positive","ignored"]},"description":"按生效真实性过滤（人的裁决优先于 AI 标记）"},"report_statuses":{"type":"array","maxItems":6,"items":{"type":"string","enum":["none","ready","submitted","accepted","rejected","duplicate"]},"description":"按报告进度过滤（none 未进报告集合，ready 已过门禁待交）"},"rule_ids":{"type":"array","maxItems":32,"items":{"type":"string","maxLength":64},"description":"按规则 ID 过滤（取值见 list_rules 的 rule_id）"},"limit":{"type":"integer","minimum":1,"maximum":200,"description":"返回条数上限，默认 20"}}}`)
 
-var findingStatusItemSchema = `{"type":"object","additionalProperties":false,"required":["dedup_key","rule_id","category","severity","verdict","ai_verdict","human_verdict","report_status","seen_count","first_seen","last_seen","evidence_present"],"properties":{"dedup_key":{"type":"string"},"rule_id":{"type":"string"},"category":{"type":"string"},"severity":{"type":"string"},"verdict":{"type":"string","description":"生效真实性（人优先）"},"ai_verdict":{"type":"string"},"human_verdict":{"type":"string","description":"空串表示人尚未裁决"},"report_status":{"type":"string"},"seen_count":{"type":"integer"},"first_seen":{"type":"string"},"last_seen":{"type":"string"},"evidence_present":{"type":"boolean","description":"是否有关联证据出处（标 confirmed 的前提）"}}}`
+var findingStatusItemSchema = `{"type":"object","additionalProperties":false,"required":["dedup_key","finding_id","rule_id","category","severity","verdict","ai_verdict","report_status","seen_count","first_seen","last_seen","evidence_present"],"properties":{"dedup_key":{"type":"string"},"finding_id":{"type":"string","description":"最近关联 finding_id，与 list_findings 的 dedup_keys 互查"},"rule_id":{"type":"string"},"category":{"type":"string"},"severity":{"type":"string"},"verdict":{"type":"string","description":"生效真实性（人优先）"},"ai_verdict":{"type":"string"},"human_verdict":{"type":"string","description":"空串表示人尚未裁决"},"report_status":{"type":"string"},"seen_count":{"type":"integer"},"first_seen":{"type":"string"},"last_seen":{"type":"string"},"evidence_present":{"type":"boolean","description":"是否有关联证据出处（标 confirmed 的前提）"},"source_count":{"type":"integer","description":"来源数，>1 时任意来源键等价"}}}`
 
 var outputSchemaListFindingStatus = json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,"required":["items","returned"],"properties":{"items":{"type":"array","items":` + findingStatusItemSchema + `},"returned":{"type":"integer"}}}`)
 
@@ -123,19 +131,68 @@ var reportGateOutputSchema = `{"type":"object","additionalProperties":false,"req
 
 var outputSchemaCheckReportGate = json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema",` + reportGateOutputSchema[1:])
 
-var inputSchemaMarkFindingStatus = json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,"required":["dedup_keys"],"properties":{"dedup_keys":{"type":"array","minItems":1,"maxItems":100,"items":{"type":"string","pattern":"^[0-9a-f]{32}$"},"description":"要标记的去重键列表（list_finding_status 返回的 dedup_key）"},"verdict":{"type":"string","enum":["pending","confirmed","false_positive","ignored"],"description":"真实性标记，记为 AI 标记（不覆盖人的裁决）；confirmed 要求有关联证据出处"},"report_status":{"type":"string","enum":["none","ready","submitted","accepted","rejected","duplicate"],"description":"报告进度流转；ready 不能手工设，须同时给 items 走门禁全过才写入"},"note":{"type":"string","maxLength":500,"description":"可选标记备注（不回显在双状态只读结果中）"},"items":{"type":"array","minItems":1,"maxItems":100,"items":` + gateItemSchema + `,"description":"report_status=ready 时必填：待交集合及标题摘要，门禁全过才写 ready"},` + gateRoundProps + `}}`)
+var inputSchemaMarkFindingStatus = json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,"required":["dedup_keys"],"properties":{"dedup_keys":{"type":"array","minItems":1,"maxItems":100,"items":{"type":"string","pattern":"^[0-9a-f]{32}$"},"description":"去重键列表（多来源键等价，任意一个整组生效）"},"verdict":{"type":"string","enum":["pending","confirmed","false_positive","ignored"],"description":"真实性标记，记为 AI 标记（不覆盖人的裁决）；confirmed 要求有关联证据出处"},"report_status":{"type":"string","enum":["none","ready","submitted","accepted","rejected","duplicate"],"description":"报告进度流转；ready 不能手工设，须同时给 items 走门禁全过才写入"},"note":{"type":"string","maxLength":500,"description":"可选标记备注（不回显在双状态只读结果中）"},"items":{"type":"array","minItems":1,"maxItems":100,"items":` + gateItemSchema + `,"description":"report_status=ready 时必填：待交集合及标题摘要，门禁全过才写 ready"},` + gateRoundProps + `}}`)
 
 var outputSchemaMarkFindingStatus = json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,"required":["items","gate"],"properties":{"items":{"type":"array","items":` + findingStatusItemSchema + `},"gate":{"anyOf":[` + reportGateOutputSchema + `,{"type":"null"}],"description":"走门禁写 ready 时的门禁结果；其他标记为 null。gate.pass=false 时未写 ready"}}}`)
 
 func statusItem(r service.RegistryDTO) FindingStatusItem {
 	return FindingStatusItem{
-		DedupKey: string(r.Key), RuleID: r.RuleID, Category: r.Category,
+		DedupKey: string(r.Key), FindingID: string(r.LastFindingID),
+		RuleID: r.RuleID, Category: r.Category,
 		Severity: string(r.Severity), Verdict: string(r.Verdict),
 		AIVerdict: string(r.AIVerdict), HumanVerdict: string(r.HumanVerdict),
 		ReportStatus: string(r.ReportStatus), SeenCount: r.SeenCount,
 		FirstSeen: formatTime(r.FirstSeen), LastSeen: formatTime(r.LastSeen),
 		EvidencePresent: r.EvidenceRef != "",
+		SourceCount:     max(r.SourceCount, 1),
 	}
+}
+
+// collapseStatusItems 把等价类多来源行折叠为一条：同一发现只出现
+// 一次，dedup_key 用代表键（组内最小），seen_count 求和、时间取
+// 跨度、证据任一有即有。双状态已是服务层合并值，各行一致。
+func collapseStatusItems(list []service.RegistryDTO) []FindingStatusItem {
+	var order []domain.DedupKey
+	byGroup := map[domain.DedupKey]*FindingStatusItem{}
+	latest := map[domain.DedupKey]service.RegistryDTO{}
+	earliest := map[domain.DedupKey]service.RegistryDTO{}
+	for _, r := range list {
+		gk := r.GroupKey
+		if gk == "" {
+			gk = r.Key
+		}
+		it, ok := byGroup[gk]
+		if !ok {
+			item := statusItem(r)
+			item.DedupKey = string(gk)
+			byGroup[gk] = &item
+			latest[gk] = r
+			earliest[gk] = r
+			order = append(order, gk)
+			continue
+		}
+		it.SeenCount += r.SeenCount
+		if r.FirstSeen.Before(earliest[gk].FirstSeen) {
+			earliest[gk] = r
+			it.FirstSeen = formatTime(r.FirstSeen)
+		}
+		if r.LastSeen.After(latest[gk].LastSeen) {
+			latest[gk] = r
+			it.LastSeen = formatTime(r.LastSeen)
+			it.FindingID = string(r.LastFindingID)
+		}
+		if r.EvidenceRef != "" {
+			it.EvidencePresent = true
+		}
+		if r.SourceCount > it.SourceCount {
+			it.SourceCount = r.SourceCount
+		}
+	}
+	out := make([]FindingStatusItem, 0, len(order))
+	for _, gk := range order {
+		out = append(out, *byGroup[gk])
+	}
+	return out
 }
 
 func gateOutput(res *service.GateResult) *ReportGateOutput {
@@ -264,7 +321,8 @@ func (b *Backend) ListFindingStatus(ctx context.Context, in ListFindingStatusInp
 	if len(in.RuleIDs) > 32 {
 		return nil, invalidArg("rule_ids", "out_of_range")
 	}
-	filter := domain.RegistryFilter{Limit: 50}
+	limit := 20
+	filter := domain.RegistryFilter{Target: b.effectiveQueryTarget(in.Target)}
 	for _, v := range in.Verdicts {
 		if !domain.Verdict(v).Valid() {
 			return nil, invalidArg("verdicts", "invalid_value")
@@ -294,17 +352,19 @@ func (b *Backend) ListFindingStatus(ctx context.Context, in ListFindingStatusInp
 		if *in.Limit < 1 || *in.Limit > 200 {
 			return nil, invalidArg("limit", "out_of_range")
 		}
-		filter.Limit = *in.Limit
+		limit = *in.Limit
 	}
+	// 多取行再按等价类折叠，避免同组多来源行挤占 limit 名额。
+	filter.Limit = limit * 8
 	queryCtx, cancel := context.WithTimeout(ctx, b.cfg.QueryTimeout)
 	defer cancel()
 	list, err := b.cfg.Service.ListRegistry(queryCtx, filter)
 	if err != nil {
 		return nil, mapQueryStoreError(queryCtx, int(b.cfg.QueryTimeout.Milliseconds()), err)
 	}
-	out := &ListFindingStatusOutput{Items: []FindingStatusItem{}}
-	for _, r := range list {
-		out.Items = append(out.Items, statusItem(r))
+	out := &ListFindingStatusOutput{Items: collapseStatusItems(list)}
+	if len(out.Items) > limit {
+		out.Items = out.Items[:limit]
 	}
 	out.Returned = len(out.Items)
 	return out, nil
@@ -398,9 +458,6 @@ func (b *Backend) MarkFindingStatus(ctx context.Context, in MarkFindingStatusInp
 			if te != nil {
 				return nil, te
 			}
-			if !sameKeySet(keys, items) {
-				return nil, invalidArg("items", "dedup_keys_mismatch")
-			}
 			opts, te := gateOpts(in.MinSeverity, in.Round, in.PrevFailures, in.PrevFailedIDs, in.Override)
 			if te != nil {
 				return nil, te
@@ -439,6 +496,50 @@ func (b *Backend) MarkFindingStatus(ctx context.Context, in MarkFindingStatusInp
 				}
 			} else if !domain.CanTransitionReport(dto.ReportStatus, status) {
 				return nil, invalidArg("report_status", "invalid_transition")
+			}
+		}
+	}
+
+	// 门禁待交集合须与 dedup_keys 同组：等价类内任意来源键互认，
+	// 按代表键（group_key）比集合，不要求字面键相同。
+	if status == domain.ReportReady {
+		groupSet := func(ks []domain.DedupKey) (map[domain.DedupKey]bool, *toolError) {
+			set := map[domain.DedupKey]bool{}
+			for _, k := range ks {
+				dto, err := b.cfg.Service.GetRegistry(queryCtx, k)
+				if err != nil {
+					if errors.Is(err, domain.ErrNotFound) {
+						set[k] = true // 不存在键保留门禁 exists 语义
+						continue
+					}
+					return nil, mapQueryStoreError(queryCtx, int(b.cfg.QueryTimeout.Milliseconds()), err)
+				}
+				gk := dto.GroupKey
+				if gk == "" {
+					gk = dto.Key
+				}
+				set[gk] = true
+			}
+			return set, nil
+		}
+		keyGroups, te := groupSet(keys)
+		if te != nil {
+			return nil, te
+		}
+		itemKeys := make([]domain.DedupKey, 0, len(gateItems))
+		for _, it := range gateItems {
+			itemKeys = append(itemKeys, it.Key)
+		}
+		itemGroups, te := groupSet(itemKeys)
+		if te != nil {
+			return nil, te
+		}
+		if len(keyGroups) != len(itemGroups) {
+			return nil, invalidArg("items", "dedup_keys_mismatch")
+		}
+		for gk := range keyGroups {
+			if !itemGroups[gk] {
+				return nil, invalidArg("items", "dedup_keys_mismatch")
 			}
 		}
 	}
@@ -492,25 +593,32 @@ func (b *Backend) MarkFindingStatus(ctx context.Context, in MarkFindingStatusInp
 			updated = dtos
 		}
 	}
+	// 与 list_finding_status 同视图：等价组折叠为一条、source_count
+	// 为组内来源数。dedup_key 保留调用方传入的那个键（组内任意键
+	// 等价），方便调用方把返回项与入参对上号，不必认代表键。
+	byKey := map[domain.DedupKey]service.RegistryDTO{}
 	for _, r := range updated {
-		out.Items = append(out.Items, statusItem(r))
+		byKey[r.Key] = r
 	}
-	return out, nil
-}
-
-// sameKeySet 门禁待交集合须与 dedup_keys 一致，避免写了 A 的 ready 却回报 B。
-func sameKeySet(keys []domain.DedupKey, items []service.ReportItem) bool {
-	set := make(map[domain.DedupKey]bool, len(keys))
+	groupInput := map[domain.DedupKey]domain.DedupKey{}
 	for _, k := range keys {
-		set[k] = true
-	}
-	if len(set) != len(items) {
-		return false
-	}
-	for _, it := range items {
-		if !set[it.Key] {
-			return false
+		r, ok := byKey[k]
+		if !ok {
+			continue
+		}
+		gk := r.GroupKey
+		if gk == "" {
+			gk = r.Key
+		}
+		if _, ok := groupInput[gk]; !ok {
+			groupInput[gk] = k
 		}
 	}
-	return true
+	out.Items = collapseStatusItems(updated)
+	for i := range out.Items {
+		if k, ok := groupInput[domain.DedupKey(out.Items[i].DedupKey)]; ok {
+			out.Items[i].DedupKey = string(k)
+		}
+	}
+	return out, nil
 }

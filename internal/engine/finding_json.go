@@ -17,24 +17,43 @@ var numericMetaKeys = map[string]bool{
 	"count": true, "hit_count": true, "line": true, "column": true,
 }
 
+// boolMetaKeys 是 meta 中语义为布尔的键（内部存 "true"/"false"）。
+var boolMetaKeys = map[string]bool{
+	"prefix_unresolved": true, "static_resource": true,
+	"loose": true, "url_static": true,
+}
+
+// TypedMeta 把字符串 meta 转为 JSON 原生类型（数字/布尔键按语义转换，
+// 其余保持字符串）。CLI JSON 与 MCP 共用同一口径。
+func TypedMeta(meta map[string]string) map[string]any {
+	if len(meta) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(meta))
+	for k, v := range meta {
+		switch {
+		case numericMetaKeys[k]:
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+				out[k] = n
+				continue
+			}
+			out[k] = v
+		case boolMetaKeys[k] && (v == "true" || v == "false"):
+			out[k] = v == "true"
+		default:
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func (f Finding) MarshalJSON() ([]byte, error) {
 	type Alias Finding
 	aux := struct {
 		Alias
 		Meta map[string]any `json:"meta,omitempty"`
 	}{Alias: Alias(f)}
-	if len(f.Meta) > 0 {
-		aux.Meta = make(map[string]any, len(f.Meta))
-		for k, v := range f.Meta {
-			if numericMetaKeys[k] {
-				if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-					aux.Meta[k] = n
-					continue
-				}
-			}
-			aux.Meta[k] = v
-		}
-	}
+	aux.Meta = TypedMeta(f.Meta)
 	return marshalNoEscapeHTML(aux)
 }
 

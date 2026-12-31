@@ -451,7 +451,8 @@ func TestProbeToolsProfileMatrix(t *testing.T) {
 		toolNameGetTaskStatus: true, toolNameListTasks: true,
 		toolNameListFindings: true, toolNameGetFinding: true,
 		toolNameListRules: true, toolNameListFindingStatus: true,
-		toolNameCheckReportGate: true,
+		toolNameCheckReportGate: true, toolNameListTargets: true,
+		toolNameGetContext: true,
 	}
 	tierOf := map[string]string{}
 	for _, reg := range toolRegistry {
@@ -462,9 +463,9 @@ func TestProbeToolsProfileMatrix(t *testing.T) {
 		profile mcpProfile
 		visible int
 	}{
-		{"readonly", profileReadonly, 7},
-		{"standard", profileStandard, 11},
-		{"full", profileFull, 11},
+		{"readonly", profileReadonly, 9},
+		{"standard", profileStandard, 14},
+		{"full", profileFull, 14},
 	}
 	for _, p := range profiles {
 		t.Run(p.name, func(t *testing.T) {
@@ -535,6 +536,19 @@ func TestProbeToolsProfileMatrix(t *testing.T) {
 					_, te := e.be.MarkFindingStatus(ctx, MarkFindingStatusInput{
 						DedupKeys: []string{s.dedupKey}, Verdict: &pendVerdict,
 					})
+					return te
+				},
+				toolNameSetTarget: func() *toolError {
+					_, te := e.be.SetTarget(ctx, SetTargetInput{Target: "example.edu.cn"})
+					return te
+				},
+				toolNameListTargets: func() *toolError {
+					_, te := e.be.ListTargets(ctx, ListTargetsInput{})
+					return te
+				},
+				toolNameGetContext: func() *toolError {
+					tgt := "example.edu.cn"
+					_, te := e.be.GetContext(ctx, GetContextInput{Target: &tgt})
 					return te
 				},
 			}
@@ -627,8 +641,8 @@ func TestProbeToolsReadOnlyProfileCombos(t *testing.T) {
 		e := s.env
 		names := listToolNames(t, e)
 		t.Logf("standard+read-only tools/list=%d %v", len(names), names)
-		if len(names) != 8 {
-			t.Fatalf("standard+--read-only tools/list = %d，期望 8", len(names))
+		if len(names) != 10 {
+			t.Fatalf("standard+--read-only tools/list = %d，期望 10", len(names))
 		}
 		for _, name := range []string{toolNameAnalyze, toolNameCancelTask, toolNameMarkFindingStatus} {
 			if _, err := e.callRaw(name, map[string]any{}); err == nil {
@@ -669,8 +683,8 @@ func TestProbeToolsReadOnlyProfileCombos(t *testing.T) {
 		s := probeToolsNewSeeded(t, ScopeConfig{Profile: profileReadonly, ReadOnly: true})
 		names := listToolNames(t, s.env)
 		t.Logf("readonly+read-only tools/list=%d %v", len(names), names)
-		if len(names) != 7 {
-			t.Fatalf("readonly+--read-only tools/list = %d，期望 7", len(names))
+		if len(names) != 9 {
+			t.Fatalf("readonly+--read-only tools/list = %d，期望 9", len(names))
 		}
 		_, te := s.env.be.Analyze(context.Background(), AnalyzeInput{Inputs: []InlineInput{{Path: "x.txt", Text: "hi"}}})
 		if te == nil || te.Details["required_scope"] != "tool-tier:sensitive" {
@@ -681,12 +695,12 @@ func TestProbeToolsReadOnlyProfileCombos(t *testing.T) {
 	// 零值 profile 等价 standard。
 	t.Run("zero_profile_is_standard", func(t *testing.T) {
 		e := newMCPTestEnv(t, mcpTestEnvOpts{Scopes: ScopeConfig{}})
-		if got := len(listToolNames(t, e)); got != 11 {
-			t.Fatalf("零值 profile tools/list = %d，期望 11", got)
+		if got := len(listToolNames(t, e)); got != 14 {
+			t.Fatalf("零值 profile tools/list = %d，期望 14", got)
 		}
 		eRO := newMCPTestEnv(t, mcpTestEnvOpts{Scopes: ScopeConfig{ReadOnly: true}})
-		if got := len(listToolNames(t, eRO)); got != 8 {
-			t.Fatalf("零值 profile+--read-only tools/list = %d，期望 8", got)
+		if got := len(listToolNames(t, eRO)); got != 10 {
+			t.Fatalf("零值 profile+--read-only tools/list = %d，期望 10", got)
 		}
 	})
 

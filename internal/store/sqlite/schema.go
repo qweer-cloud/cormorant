@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,8 +16,9 @@ import (
 // v4 Raw-First；v5 加固：cormorant_meta（key 绑定/擦除债务）、
 // fingerprints.key_id、application_id 魔数、结构完整性校验与修复、
 // 新建库约束补强（CHECK/UNIQUE）；v6 跨任务 finding 注册表
-// （finding_registry 去重键+双状态、finding_dedup_links 关联）。
-const schemaVersion = 6
+// （finding_registry 去重键+双状态、finding_dedup_links 关联）；
+// v7 多目标分区：scan_tasks.target/session_id + targets 备注表。
+const schemaVersion = 7
 
 // applicationID PRAGMA application_id 魔数（"CORM"），防收编任意 SQLite 文件（C-08）。
 const applicationID = 0x434F524D
@@ -53,7 +55,14 @@ func tableDDL() map[string]string {
   config_snapshot   TEXT,
   fail_reason       TEXT,
   warnings_json     TEXT,
-  schema_version    INTEGER NOT NULL
+  schema_version    INTEGER NOT NULL,
+  target            TEXT NOT NULL DEFAULT 'unassigned',
+  session_id        TEXT
+)`,
+		"targets": `CREATE TABLE %TABLE% (
+  name       TEXT PRIMARY KEY,
+  note       TEXT,
+  updated_at TEXT NOT NULL
 )`,
 		"scan_inputs": `CREATE TABLE %TABLE% (
   id            TEXT PRIMARY KEY,
@@ -203,14 +212,14 @@ func tableDDL() map[string]string {
 
 // tableOrder 建表顺序（evidence 依赖 findings 复合唯一，单独处理）。
 var tableOrder = []string{
-	"schema_migrations", "scan_tasks", "scan_inputs", "fingerprints",
+	"schema_migrations", "scan_tasks", "targets", "scan_inputs", "fingerprints",
 	"findings", "assets", "relationships", "audit_events", "cormorant_meta",
 	"finding_registry", "finding_dedup_links",
 	"evidence",
 }
 
 var requiredTables = []string{
-	"schema_migrations", "scan_tasks", "scan_inputs", "fingerprints", "findings",
+	"schema_migrations", "scan_tasks", "targets", "scan_inputs", "fingerprints", "findings",
 	"evidence", "assets", "relationships", "audit_events", "cormorant_meta",
 	"finding_registry", "finding_dedup_links",
 }
@@ -234,6 +243,10 @@ var expectedColumns = map[string][]colSpec{
 		{"engine_version", "TEXT NOT NULL DEFAULT ''"}, {"rule_set_version", "TEXT NOT NULL DEFAULT ''"},
 		{"config_snapshot", "TEXT"}, {"fail_reason", "TEXT"}, {"warnings_json", "TEXT"},
 		{"schema_version", "INTEGER NOT NULL DEFAULT 1"},
+		{"target", "TEXT NOT NULL DEFAULT 'unassigned'"}, {"session_id", "TEXT"},
+	},
+	"targets": {
+		{"name", ""}, {"note", "TEXT"}, {"updated_at", "TEXT NOT NULL DEFAULT ''"},
 	},
 	"scan_inputs": {
 		{"id", ""}, {"task_id", "TEXT NOT NULL DEFAULT ''"}, {"path", "TEXT NOT NULL DEFAULT ''"},
@@ -311,6 +324,7 @@ type indexSpec struct {
 func baseSchemaIndexes() []indexSpec {
 	return []indexSpec{
 		{"idx_scan_tasks_status", `CREATE INDEX IF NOT EXISTS idx_scan_tasks_status ON scan_tasks(status, started_at)`},
+		{"idx_scan_tasks_target", `CREATE INDEX IF NOT EXISTS idx_scan_tasks_target ON scan_tasks(target, created_at)`},
 		{"idx_inputs_task", `CREATE INDEX IF NOT EXISTS idx_inputs_task ON scan_inputs(task_id)`},
 		{"idx_inputs_sha", `CREATE INDEX IF NOT EXISTS idx_inputs_sha ON scan_inputs(sha256)`},
 		{"idx_findings_task", `CREATE INDEX IF NOT EXISTS idx_findings_task ON findings(task_id)`},
@@ -634,7 +648,7 @@ func (st *schemaState) validateAdoption() error {
 // migrate 建表/修复结构并登记 schema_migrations。
 // 先只读检查；确需变更才进写事务，事务内复检、修复、结构复验、
 // foreign_key_check，任一失败回滚并明确报错（不假成功，C-07）。
-func migrate(ctx context.Context, conn *sql.Conn) error {
+func migrate(ctx context.Context, conn *sql.Conn, doBackup bool) error {
 	st, err := inspectSchema(ctx, conn)
 	if err != nil {
 		return err
@@ -647,6 +661,16 @@ func migrate(ctx context.Context, conn *sql.Conn) error {
 	}
 	if !st.needsUpgrade() {
 		return nil
+	}
+	// 旧库升级前备份一次（v7 多目标迁移）：VACUUM INTO 同目录 .pre-v7.bak，
+	// 已有备份不覆盖；迁移前任务/findings 条数记入 cormorant_meta 供核对。
+	backupNote := ""
+	if doBackup && st.version > 0 && st.version < schemaVersion && st.tables["scan_tasks"] {
+		note, berr := backupBeforeUpgrade(ctx, conn)
+		if berr != nil {
+			return berr
+		}
+		backupNote = note
 	}
 	// 表重建需要关闭外键（PRAGMA 在事务内为 no-op，须在 BEGIN 前设置）。
 	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
@@ -698,7 +722,40 @@ func migrate(ctx context.Context, conn *sql.Conn) error {
 		return fmt.Errorf("sqlite: 迁移提交失败: %w", mapErr(err))
 	}
 	committed = true
+	if backupNote != "" {
+		_, _ = conn.ExecContext(ctx,
+			`INSERT INTO cormorant_meta(key,value) VALUES('pre_v7_backup',?)
+			 ON CONFLICT(key) DO UPDATE SET value=excluded.value`, backupNote)
+	}
 	return nil
+}
+
+// backupBeforeUpgrade 迁移前整库备份（只做一次）并返回条数说明。
+// 备份含明文秘密，与主库同目录同权限假设；失败则拒绝迁移，不裸奔升级。
+func backupBeforeUpgrade(ctx context.Context, conn *sql.Conn) (string, error) {
+	var seq int
+	var name, file string
+	if err := conn.QueryRowContext(ctx, `PRAGMA database_list`).Scan(&seq, &name, &file); err != nil {
+		return "", fmt.Errorf("sqlite: 读取数据库路径失败: %w", mapErr(err))
+	}
+	if file == "" {
+		return "", nil // 内存库无需备份
+	}
+	var tasks, findings int
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM scan_tasks`).Scan(&tasks); err != nil {
+		return "", fmt.Errorf("sqlite: 迁移前统计任务失败: %w", mapErr(err))
+	}
+	_ = conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM findings`).Scan(&findings)
+	bak := file + ".pre-v7.bak"
+	if _, err := os.Stat(bak); err == nil {
+		return "existing backup " + bak + " tasks=" + strconv.Itoa(tasks) + " findings=" + strconv.Itoa(findings), nil
+	}
+	esc := strings.ReplaceAll(bak, "'", "''")
+	if _, err := conn.ExecContext(ctx, `VACUUM INTO '`+esc+`'`); err != nil {
+		return "", fmt.Errorf("sqlite: 迁移前备份失败，拒绝升级: %w", mapErr(err))
+	}
+	_ = os.Chmod(bak, 0o600)
+	return "backup " + bak + " tasks=" + strconv.Itoa(tasks) + " findings=" + strconv.Itoa(findings), nil
 }
 
 // foreignKeyCheck 执行 PRAGMA foreign_key_check，有违规返回错误（C-21）。
@@ -842,6 +899,7 @@ func applySchemaUpgrade(ctx context.Context, conn *sql.Conn, st *schemaState) er
 		4: "v4: raw-first storage (legacy value_masked/context_masked columns store raw values)",
 		5: "v5: hardening (cormorant_meta, fingerprints.key_id, application_id, structural repair)",
 		6: "v6: finding registry (dedup key + verdict/report dual status)",
+		7: "v7: multi-target partition (scan_tasks.target/session_id, targets notes)",
 	}
 	now := formatTime(time.Now().UTC())
 	for v := 1; v <= schemaVersion; v++ {

@@ -490,8 +490,11 @@ func validateCustomDirACL(ownerSID string, control uint32, dacl *windows.ACL, ac
 		dacl == nil || dacl.AceCount == 0 || len(aces) == 0 {
 		return errors.New("自定义目录 DACL 缺失、为空或未受保护")
 	}
-	if !isAllowedOwnerSID(ownerSID, curSID) {
-		return errors.New("自定义目录 Owner 不在允许白名单")
+	// 自定义目录放宽到当前用户+SYSTEM+Administrators（默认库目录仍
+	// 精确两 SID 不变）。注意防护降档：Administrators 组成员可读库中
+	// 明文密钥，--db 自定义目录前须知情。
+	if !isAllowedOwnerSID(ownerSID, curSID) && ownerSID != "S-1-5-32-544" {
+		return errors.New("自定义目录 Owner 不在允许白名单（当前用户/SYSTEM/Administrators）: " + ownerSID)
 	}
 	faMask, err := aclTemplateMask("D:P(A;;FA;;;SY)")
 	if err != nil {
@@ -499,8 +502,8 @@ func validateCustomDirACL(ownerSID string, control uint32, dacl *windows.ACL, ac
 	}
 	hasCur := false
 	for _, a := range aces {
-		if a.sid != "S-1-5-18" && a.sid != curSID {
-			return errors.New("自定义目录包含白名单外的 Allow SID")
+		if a.sid != "S-1-5-18" && a.sid != curSID && a.sid != "S-1-5-32-544" {
+			return errors.New("自定义目录包含白名单外的 Allow SID: " + a.sid)
 		}
 		if a.sid == curSID {
 			hasCur = true

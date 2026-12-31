@@ -52,8 +52,9 @@ type auditRecord struct {
 const (
 	auditTailChunkSize   = 64 * 1024
 	maxAuditLineBytes    = 64 * 1024 // 单行硬上限，防无换行填充内存膨胀（D-06）
-	auditLockRetryMax    = 2
-	auditLockRetryWait   = 25 * time.Millisecond
+	// 多实例共库后审计锁竞争更常见：退避重试约 3s 再报 AUDIT_UNAVAILABLE。
+	auditLockRetryMax    = 60
+	auditLockRetryWait   = 50 * time.Millisecond
 	auditStartupLockWait = 2 * time.Second
 	maxSeqMoveAttempts   = 16
 	maxArchiveSeq        = 999999

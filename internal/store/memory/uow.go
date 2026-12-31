@@ -82,6 +82,9 @@ func (u *unit) Audit() domain.AuditEventRepository { return auditRepo{u} }
 // Registry 返回跨任务注册表仓储。
 func (u *unit) Registry() domain.RegistryRepository { return registryRepo{u} }
 
+// Targets 返回目标登记仓储。
+func (u *unit) Targets() domain.TargetRepository { return targetRepo{u} }
+
 // Commit 提交事务：工作副本成为 committed（单指针交换，全有或全无）。
 // 与仓储操作互斥（同持 u.mu）：进行中的操作先完成并纳入提交，之后的操作被拒。
 func (u *unit) Commit() error {

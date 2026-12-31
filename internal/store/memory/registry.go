@@ -138,6 +138,9 @@ func (r registryRepo) List(ctx context.Context, f domain.RegistryFilter) ([]doma
 		if f.TaskID != "" && !r.linkedToTask(rec.Key, f.TaskID) {
 			continue
 		}
+		if f.Target != "" && !r.linkedToTarget(rec.Key, f.Target) {
+			continue
+		}
 		out = append(out, cloneRegistryRecord(rec))
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -201,6 +204,22 @@ func (r registryRepo) KeysByFinding(ctx context.Context, findingID domain.Findin
 	return out, nil
 }
 
+func (r registryRepo) FindingsByKey(ctx context.Context, key domain.DedupKey) ([]domain.FindingID, error) {
+	unlock, err := r.u.beginOp(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	var out []domain.FindingID
+	for link := range r.u.w.dedupLinks {
+		if link.key == key {
+			out = append(out, link.findingID)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
+}
+
 // matchRegistryState 双状态过滤：任一关联键命中即保留（与 sqlite EXISTS 一致）。
 func (r findingRepo) matchRegistryState(id domain.FindingID, verdicts []domain.Verdict, reports []domain.ReportStatus) bool {
 	for link := range r.u.w.dedupLinks {
@@ -234,6 +253,18 @@ func containsVerdict(ss []domain.Verdict, v domain.Verdict) bool {
 func containsReportStatus(ss []domain.ReportStatus, v domain.ReportStatus) bool {
 	for _, s := range ss {
 		if s == v {
+			return true
+		}
+	}
+	return false
+}
+
+func (r registryRepo) linkedToTarget(key domain.DedupKey, target string) bool {
+	for link, tid := range r.u.w.dedupLinks {
+		if link.key != key {
+			continue
+		}
+		if tk, ok := r.u.w.tasks[tid]; ok && taskTarget(tk) == target {
 			return true
 		}
 	}

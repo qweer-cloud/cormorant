@@ -146,6 +146,7 @@ type bag struct {
 	meta          map[string]string
 	fpKeyIDs      map[domain.FingerprintValue]string
 	registry      map[domain.DedupKey]domain.RegistryRecord
+	targets       map[string]domain.TargetRecord
 	dedupLinks    map[dedupLink]domain.TaskID
 }
 
@@ -168,6 +169,7 @@ func newBag() bag {
 		meta:          make(map[string]string),
 		fpKeyIDs:      make(map[domain.FingerprintValue]string),
 		registry:      make(map[domain.DedupKey]domain.RegistryRecord),
+		targets:       make(map[string]domain.TargetRecord),
 		dedupLinks:    make(map[dedupLink]domain.TaskID),
 	}
 }
@@ -242,6 +244,9 @@ func (b bag) clone() (bag, error) {
 	}
 	for k, v := range b.dedupLinks {
 		nb.dedupLinks[k] = v
+	}
+	for k, v := range b.targets {
+		nb.targets[k] = v
 	}
 	return nb, nil
 }
