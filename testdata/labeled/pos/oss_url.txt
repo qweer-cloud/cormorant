@@ -1,0 +1,11 @@
+# 认证集 pos / oss_url，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+https://static-demo.oss-cn-hangzhou.aliyuncs.com/avatar/a.png
+# SAMPLE
+https://s3.amazonaws.com/my-bucket/report.pdf
+# SAMPLE
+https://bucket.cos.ap-guangzhou.myqcloud.com/file.zip
+# SAMPLE
+https://obs.cn-north-4.myhuaweicloud.com/bucket/data.csv
+# SAMPLE
+https://my-bucket.baidubce.com/file.txt

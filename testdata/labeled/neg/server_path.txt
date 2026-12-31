@@ -1,0 +1,17 @@
+# 认证集 neg / server_path，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+https://www.example.com/home/index.html
+# SAMPLE
+./src/main.go
+# SAMPLE
+../config/app.yml
+# SAMPLE
+Users/admin/Desktop/config.ini 相对路径
+# SAMPLE
+/usr/bin/env
+# SAMPLE
+/tmp
+# SAMPLE
+file.txt
+# SAMPLE
+~/Documents/note.txt

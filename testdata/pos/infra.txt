@@ -1,0 +1,11 @@
+# 内部服务排查记录（虚构）
+接口报错，日志如下：
+java.sql.SQLSyntaxErrorException: Table 'demo.orders' doesn't exist
+	at com.mysql.cj.jdbc.exceptions.SQLError.createSQLException(SQLError.java:120)
+	at com.demo.order.OrderDao.list(OrderDao.java:88)
+	at com.demo.order.OrderController.query(OrderController.java:41)
+报错机器: 192.168.10.25
+配置文件: /home/deploy/api/config/application.yml
+注册中心: nacos.internal
+统一社会信用代码: 91350100M000100Y43
+连接串: mongodb://app:AppPass2026@172.16.8.20:27017/orders

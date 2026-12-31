@@ -1,0 +1,17 @@
+# 认证集 neg / private_ip，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+版本号 v1.2.3.4 和 172.15.1.1
+# SAMPLE
+错误码 10.0.0.1.2
+# SAMPLE
+坏地址 192.168.1
+# SAMPLE
+公网地址 8.8.8.8
+# SAMPLE
+公网地址 1.1.1.1
+# SAMPLE
+256.1.1.1
+# SAMPLE
+10.0.0
+# SAMPLE
+172.16.256.1

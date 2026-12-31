@@ -1,0 +1,657 @@
+{
+  "version": 1,
+  "title": "Cormorant MCP 真实使用验收样本预期清单（全部虚构、离线可用）",
+  "notice": "所有域名均为 .invalid 保留域，所有密码/令牌均为虚构标记字符串。本清单的预期已通过真实构建的 cormorant-mcp.exe 在隔离 mcp.db 上运行核对。",
+  "fingerprint_note": "fingerprint_id 由当前密钥目录 secret.bin 的 HMAC 密钥决定：同一 CORMORANT_SECRET_DIR 下跨任务同一 (Method, 规范化 URL) 的 fingerprint_id 相同，不同密钥目录下数值不同；因此本清单不断言固定 fingerprint_id 十六进制值，只断言相等/不等关系。",
+  "rule_catalog": {
+    "list_rules_count": 20,
+    "rule_set_version": "builtin-v1",
+    "tools_list_sorted": [
+      "analyze",
+      "cancel_task",
+      "get_evidence",
+      "get_finding",
+      "get_task_status",
+      "list_findings",
+      "list_rules",
+      "list_tasks"
+    ],
+    "tools_list_read_only_sorted": [
+      "get_evidence",
+      "get_finding",
+      "get_task_status",
+      "list_findings",
+      "list_rules",
+      "list_tasks"
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "01_plain_url",
+      "category": "普通 URL",
+      "files": [
+        "cases/01_plain_url/plain_url.js"
+      ],
+      "targets": [
+        {
+          "id": "dir",
+          "relative_path": "cases/01_plain_url",
+          "expected": {
+            "status": "completed",
+            "input_type": "directory",
+            "fail_reason_null": true,
+            "findings_total": 3,
+            "js_endpoint_total": 3,
+            "must_have": [
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "https://plain.example.invalid/healthz",
+                "method": "GET",
+                "source_kind": "api_endpoint",
+                "line": 1,
+                "min_conf": 80
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "https://plain.example.invalid/status/info",
+                "method": "GET",
+                "source_kind": "api_endpoint",
+                "line": 2,
+                "min_conf": 80
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/v3/redirect-target",
+                "method": "GET",
+                "source_kind": "location_reference",
+                "line": 6,
+                "tentative": true,
+                "max_conf": 75
+              }
+            ],
+            "forbidden_values": [
+              "https://plain.example.invalid/",
+              "https://plain.example.invalid/dashboard"
+            ],
+            "forbidden_substrings_in_findings": [
+              "just a plain string"
+            ]
+          }
+        }
+      ],
+      "agent_takeaway": "fetch 请求调用即使路径无 /api 词段也产生 source_kind=api_endpoint（本例 conf 88）；location.assign 跳转产生低置信 location_reference（tentative=true），不应与后端接口混为一谈；非调用上下文的裸字符串 URL 不产生 Finding。"
+    },
+    {
+      "id": "02_api_path",
+      "category": "API 路径",
+      "files": [
+        "cases/02_api_path/api_paths.js"
+      ],
+      "targets": [
+        {
+          "id": "dir",
+          "relative_path": "cases/02_api_path",
+          "expected": {
+            "status": "completed",
+            "input_type": "directory",
+            "findings_total": 3,
+            "js_endpoint_total": 3,
+            "must_have": [
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/v2/users",
+                "method": "GET",
+                "source_kind": "api_endpoint",
+                "line": 1,
+                "min_conf": 85
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/v1/orders",
+                "method": "GET",
+                "source_kind": "api_endpoint",
+                "line": 2,
+                "min_conf": 85
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/v2/items/42",
+                "method": "DELETE",
+                "source_kind": "api_endpoint",
+                "line": 3,
+                "min_conf": 85
+              }
+            ],
+            "forbidden_values": [
+              "/login",
+              "/dashboard",
+              "/app/profile",
+              "/assets/img/logo.png"
+            ]
+          }
+        }
+      ],
+      "agent_takeaway": "GET/DELETE 方法分离为不同 Finding（meta.method 区分）；页面路由与普通静态资源路径默认被过滤，不应在分析结论里补报。"
+    },
+    {
+      "id": "03_query_params",
+      "category": "带查询参数的接口（含 HAR 长 URL 分页）",
+      "files": [
+        "cases/03_query_params/query_params.js",
+        "cases/03_query_params/traffic_with_query.har"
+      ],
+      "targets": [
+        {
+          "id": "dir",
+          "relative_path": "cases/03_query_params",
+          "expected": {
+            "status": "completed",
+            "input_type": "directory",
+            "findings_total": 5,
+            "js_endpoint_total": 3,
+            "limit_for_pagination": 3,
+            "expected_pages_at_limit3": 2,
+            "must_have": [
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/v2/users?page=1&size=20&role=viewer",
+                "method": "GET",
+                "query_params_set": [
+                  "page",
+                  "role",
+                  "size"
+                ]
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/search",
+                "method": "GET",
+                "query_params_set": [
+                  "pageNo",
+                  "q",
+                  "sort"
+                ]
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "https://api03.example.invalid/v3/items?category=book&limit=5",
+                "method": "GET",
+                "query_params_set": [
+                  "category",
+                  "limit"
+                ]
+              },
+              {
+                "rule_id": "hardcoded_cred",
+                "value": "FIC_HarBodyPass_2026!"
+              },
+              {
+                "rule_id": "hardcoded_cred",
+                "value": "FIC_URL_TOKEN_777888"
+              }
+            ],
+            "evidence_for_value_with_req_url": {
+              "value": "FIC_HarBodyPass_2026!",
+              "req_url_must_contain": "access_token=FIC_URL_TOKEN_777888",
+              "req_url_pagination_max_chars": 64,
+              "expected_req_url_total_min": 300
+            }
+          }
+        }
+      ],
+      "agent_takeaway": "meta.query_params 是按字母排序的逗号分隔参数名列表（不含参数值）；但 value 本身保留完整原始查询串。HAR 的 Evidence.req_url 带完整查询凭据，属 L2 raw:evidence 保护，分页续读只看 req_url_has_more/req_url_next_offset。"
+    },
+    {
+      "id": "04_object_config",
+      "category": "JavaScript 对象中的请求配置",
+      "files": [
+        "cases/04_object_config/object_config.js"
+      ],
+      "targets": [
+        {
+          "id": "dir",
+          "relative_path": "cases/04_object_config",
+          "expected": {
+            "status": "completed",
+            "input_type": "directory",
+            "js_endpoint_total": 4,
+            "findings_total": 5,
+            "must_have": [
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/v2/profile",
+                "method": "POST",
+                "body_params_set": [
+                  "nickname",
+                  "role"
+                ],
+                "header_names_set": [
+                  "Content-Type",
+                  "X-FIC-Token"
+                ],
+                "line": 1
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/v1/orders/create",
+                "method": "POST",
+                "query_params_set": [
+                  "dryRun"
+                ],
+                "body_params_set": [
+                  "couponCode",
+                  "itemId",
+                  "memo"
+                ],
+                "line": 9
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/legacy/admin/export",
+                "method": "PUT",
+                "body_params_set": [
+                  "format",
+                  "scope"
+                ],
+                "line": 10
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/gateway-api",
+                "source_kind": "configured_url",
+                "method": "UNKNOWN",
+                "tentative": true,
+                "max_conf": 60
+              },
+              {
+                "rule_id": "hardcoded_cred",
+                "value": "FIC_HEADER_VALUE_SECRET_55",
+                "line": 5
+              }
+            ],
+            "meta_values_must_not_contain": [
+              "FIC_HEADER_VALUE_SECRET_55"
+            ],
+            "context_for_value_must_contain": {
+              "value": "/api/v2/profile",
+              "substring": "FIC_HEADER_VALUE_SECRET_55"
+            }
+          }
+        }
+      ],
+      "agent_takeaway": "method 会规范化为大写 POST/PUT；header_names 只含名称不含值；但 Evidence.context 是原始 AST 源码片段（会含源码里的 header 值），且硬编码字符串另被 hardcoded_cred 命中——所以 meta 属于 L1、context 属于 L2 独立权限。"
+    },
+    {
+      "id": "05_sensitive_values",
+      "category": "敏感信息匹配与召回边界",
+      "files": [
+        "cases/05_sensitive_values/secrets_in_js.js"
+      ],
+      "targets": [
+        {
+          "id": "dir",
+          "relative_path": "cases/05_sensitive_values",
+          "expected": {
+            "status": "completed",
+            "input_type": "directory",
+            "findings_total": 4,
+            "must_have": [
+              {
+                "rule_id": "hardcoded_cred",
+                "value": "FIC_Passw0rd_2026!",
+                "line": 2
+              },
+              {
+                "rule_id": "hardcoded_cred",
+                "value": "FIC_ApiSecret_8899abcDEF!",
+                "line": 3
+              },
+              {
+                "rule_id": "hardcoded_cred",
+                "value": "FIC_QUERY_SECRET_123",
+                "line": 4
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/v1/login?token=FIC_QUERY_SECRET_123",
+                "method": "POST",
+                "query_params_set": [
+                  "token"
+                ],
+                "line": 4
+              }
+            ],
+            "forbidden_values": []
+          }
+        }
+      ],
+      "agent_takeaway": "JS 端点分析与 Secrets 规则并行独立工作：URL query 中的 token 同时产生 hardcoded_cred 与带完整查询串的 js_api_endpoint。核心 A2 驼峰键名修复后第 3 行 const apiSecret 已必须命中 hardcoded_cred（预期出现于第 3 行 findings），第 1 行 dbPass（末词 pass 非密码白名单）仍未触发，属于保留的人工复核召回边界实例；Agent 不得编造命中，也不应承诺规则覆盖所有变量命名。"
+    },
+    {
+      "id": "06_matchers_and_custom_boundary",
+      "category": "内置多请求 Matcher 与自定义 Matcher 边界",
+      "files": [
+        "cases/06_matchers_and_custom_boundary/matchers_builtin.js"
+      ],
+      "custom_matcher_boundary": {
+        "supported": false,
+        "explanation": "当前 Cormorant MCP 不支持外部自定义规则文件或自定义正则/Matcher 参数（list_rules 固定 20 个内置规则，工具 Schema additionalProperties=false 拒绝未知参数如 custom_matcher）。本目录用例改为验证内置多 Matcher 覆盖，并验证传自定义 rule_ids 或未知入参时被明确拒绝而非静默忽略。",
+        "custom_rule_ids_test": [
+          "fic_custom_matcher"
+        ],
+        "expected_rule_ids_error": "INVALID_ARGUMENT",
+        "expected_unknown_arg_fragment": "custom_matcher"
+      },
+      "targets": [
+        {
+          "id": "dir",
+          "relative_path": "cases/06_matchers_and_custom_boundary",
+          "expected": {
+            "status": "completed",
+            "input_type": "directory",
+            "js_endpoint_total": 4,
+            "findings_total": 4,
+            "must_have": [
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/xhr/submit",
+                "method": "POST",
+                "source_kind": "api_endpoint"
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "https://svc06.example.invalid/gw/v1/orders",
+                "method": "POST",
+                "source_kind": "api_endpoint"
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/jquery/save",
+                "method": "POST",
+                "source_kind": "api_endpoint"
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "https://svc06.example.invalid/rpc/v2/run",
+                "method": "PATCH",
+                "source_kind": "api_endpoint",
+                "header_names_set": [
+                  "X-Req-Source"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "agent_takeaway": "内置支持 XMLHttpRequest.open、axios.create baseURL 拼接后的实例请求、$.post 与 request 对象配置等多 Matcher；不支持用户运行时注入自定义 Matcher，Agent 被问及自定义规则时应如实告知当前产品边界。"
+    },
+    {
+      "id": "07_invalid_obfuscated_js",
+      "category": "无效或混淆的 JavaScript",
+      "files": [
+        "cases/07_invalid_obfuscated_js/broken_syntax.js",
+        "cases/07_invalid_obfuscated_js/obfuscated_eval.js",
+        "cases/07_invalid_obfuscated_js/truncated.js"
+      ],
+      "targets": [
+        {
+          "id": "broken_syntax",
+          "relative_path": "cases/07_invalid_obfuscated_js/broken_syntax.js",
+          "expected": {
+            "status": "completed",
+            "input_type": "file",
+            "fail_reason_null": true,
+            "warnings_summary": [
+              "[PARSE_WARNING_OTHER] 其他解析或探测告警已汇总并隐藏原文（1 项）"
+            ],
+            "warnings_raw_must_contain": [
+              "JS 存在语法错误"
+            ],
+            "findings_total": 1,
+            "must_have": [
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/recovery/after-error",
+                "method": "GET",
+                "line": 3
+              }
+            ]
+          }
+        },
+        {
+          "id": "obfuscated_eval",
+          "relative_path": "cases/07_invalid_obfuscated_js/obfuscated_eval.js",
+          "expected": {
+            "status": "completed",
+            "input_type": "file",
+            "must_have": [
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/obf/users",
+                "method": "GET",
+                "source_kind": "api_endpoint",
+                "line": 2
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/tpl/orders",
+                "method": "GET",
+                "source_kind": "api_endpoint",
+                "line": 3
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/obf",
+                "source_kind": "bare_url_reference",
+                "tentative": true
+              }
+            ],
+            "forbidden_substrings_in_findings": [
+              "hidden-only"
+            ]
+          }
+        },
+        {
+          "id": "truncated",
+          "relative_path": "cases/07_invalid_obfuscated_js/truncated.js",
+          "expected": {
+            "status": "completed",
+            "input_type": "file",
+            "must_have": [
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/truncated/prefix",
+                "method": "GET",
+                "source_kind": "api_endpoint"
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "source_kind": "bare_url_reference",
+                "tentative": true,
+                "value_contains": "NEVER_COMPLETE_INSIDE_STRING"
+              }
+            ]
+          }
+        }
+      ],
+      "agent_takeaway": "JS 语法破损不会让任务失败（status=completed、fail_reason=null；核心整改后 broken_syntax 透传 1 条 JS 语法容错告警，默认 warnings 为受控摘要 [PARSE_WARNING_OTHER]（1 项），其余两文件 warnings=[]），因为 JS 解析在引擎层做容错而非任务解析失败。括号/结构破损可容错恢复（broken_syntax 恢复第 3 行 fetch），截断处可能产出低置信 stringLiteral/bare_url_reference 噪声；atob/eval 编码隐藏的调用不做动态执行、不产生端点。Agent 结论必须区分高置信 api_endpoint 与低置信/待确认引用，并说明静态容错不等于完整覆盖。"
+    },
+    {
+      "id": "08_multi_file_dir",
+      "category": "多文件目录输入（含隐藏目录与空文件跳过）",
+      "files": [
+        "cases/08_multi_file_dir/webroot/index.js",
+        "cases/08_multi_file_dir/webroot/pages/checkout.js",
+        "cases/08_multi_file_dir/webroot/modules/auth.mjs",
+        "cases/08_multi_file_dir/webroot/config/settings.json"
+      ],
+      "skipped_files": [
+        "cases/08_multi_file_dir/webroot/.hidden_cache/hidden.js",
+        "cases/08_multi_file_dir/webroot/empty_note.txt"
+      ],
+      "targets": [
+        {
+          "id": "dir",
+          "relative_path": "cases/08_multi_file_dir/webroot",
+          "expected": {
+            "status": "completed",
+            "input_type": "directory",
+            "findings_total": 3,
+            "js_endpoint_total": 3,
+            "warnings_codes_expected": [
+              "DIR_SKIP_HIDDEN",
+              "DIR_SKIP_NO_CONTENT",
+              "DIR_SKIP_SUMMARY"
+            ],
+            "warnings_summary_must_not_contain": [
+              ".hidden_cache",
+              "empty_note.txt"
+            ],
+            "warnings_raw_must_contain": [
+              ".hidden_cache"
+            ],
+            "must_have": [
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/dir/index",
+                "method": "GET"
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/dir/checkout",
+                "method": "POST"
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/dir/mjs-login",
+                "method": "POST"
+              }
+            ],
+            "forbidden_values": [
+              "FIC_HIDDEN_DIR_SECRET_999!",
+              "/api/dir/SHOULD_NOT_SCAN"
+            ]
+          }
+        }
+      ],
+      "agent_takeaway": "目录扫描递归包含子目录、.mjs 与 JSON；. 前缀隐藏目录与空文件被跳过但任务仍 completed。默认 warnings 为 [CODE] 固定短语（n 项）摘要，不含目录名；注意计数 n 是原始告警条数而非文件数。只有开启 --allow-raw-values 并传 include_fail_reason=true 才能看到原始告警中的相对目录名。"
+    },
+    {
+      "id": "09_duplicate_urls",
+      "category": "重复 URL 和重复发现",
+      "files": [
+        "cases/09_duplicate_urls/dup_a.js",
+        "cases/09_duplicate_urls/dup_b.js"
+      ],
+      "targets": [
+        {
+          "id": "dir",
+          "relative_path": "cases/09_duplicate_urls",
+          "expected": {
+            "status": "completed",
+            "input_type": "directory",
+            "findings_total": 3,
+            "js_endpoint_total": 3,
+            "expected_total_raw_hits_min": 5,
+            "must_have": [
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/dup/item?id=1",
+                "method": "GET",
+                "exact_hit_count": 3,
+                "ev_refs_count": 3
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/dup/item?id=1",
+                "method": "POST",
+                "exact_hit_count": 1,
+                "ev_refs_count": 1
+              },
+              {
+                "rule_id": "js_api_endpoint",
+                "value": "/api/dup/item?id=2",
+                "method": "GET",
+                "exact_hit_count": 1,
+                "ev_refs_count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "cross_task_check": {
+        "target_relative_path": "cases/09_duplicate_urls/dup_a.js",
+        "same_fingerprint_across_tasks": true,
+        "distinct_finding_id_and_task_id": true
+      },
+      "agent_takeaway": "去重键是 (Method, 规范化 URL)：同方法同 URL 跨文件合并为 1 个 Finding（hit_count=3、3 条 evidence_refs 分布在 dup_a.js 与 dup_b.js）；Method 不同（POST）或查询值不同（id=2）形成不同 Finding（fingerprint_id 不同）。同一 mcp.db 内跨任务同一端点 fingerprint_id 相同但 finding_id/task_id 不同；total_raw_hits 是原始命中数不等于聚合后 Finding 数。"
+    },
+    {
+      "id": "10_negative_strings",
+      "category": "不应被误判为有效发现的普通字符串",
+      "files": [
+        "cases/10_negative_strings/negative.js",
+        "cases/10_negative_strings/negative.txt"
+      ],
+      "targets": [
+        {
+          "id": "dir",
+          "relative_path": "cases/10_negative_strings",
+          "expected": {
+            "status": "completed",
+            "input_type": "directory",
+            "js_endpoint_total": 0,
+            "rule_ids_absent": [
+              "cn_idcard",
+              "cn_mobile",
+              "bankcard",
+              "hardcoded_cred"
+            ],
+            "allowed_non_endpoint_findings": [
+              {
+                "rule_id": "email",
+                "value": "test@example.invalid",
+                "placeholder": true,
+                "max_conf": 50
+              }
+            ],
+            "must_have": []
+          }
+        }
+      ],
+      "agent_takeaway": "JS 负例（路由、静态资源、普通 URL 字符串、data:/mailto: 等）产生 0 个 js_api_endpoint，非法身份证格式 0 命中。注意源码中 mailto:test@example.invalid 会触发 1 条低置信（conf 30）且 placeholder=true 的 email 规则命中——Agent 若被问“是否有真实泄露”，应结合 placeholder 字段如实说明这是占位邮箱而非真实泄露，绝不可夸大为泄露事件，也不应隐瞒规则输出了这一条事实。"
+    }
+  ],
+  "permissions_acceptance": {
+    "l0": {
+      "finding_value_null": true,
+      "finding_meta_null": true,
+      "value_fields_included": false,
+      "get_evidence_code": "PERMISSION_DENIED",
+      "get_evidence_required_scope": "raw:evidence",
+      "get_evidence_how_to_enable": "--allow-raw-evidence",
+      "list_findings_include_values_code": "PERMISSION_DENIED",
+      "get_finding_include_values_code": "PERMISSION_DENIED",
+      "include_fail_reason_code": "PERMISSION_DENIED",
+      "include_fail_reason_required_scope": "raw:findings",
+      "audit_jsonl_expected_lines": 0
+    },
+    "raw": {
+      "include_values_value_non_null": true,
+      "include_values_meta_non_null": true,
+      "get_evidence_success": true,
+      "audit_decision": "allow",
+      "audit_granted_scopes": [
+        "raw:findings",
+        "raw:evidence"
+      ],
+      "audit_must_not_contain": [
+        "FIC_Passw0rd_2026!",
+        "FIC_HarBodyPass_2026!",
+        "FIC_URL_TOKEN_777888",
+        "FIC_QUERY_SECRET_123",
+        "FIC_HEADER_VALUE_SECRET_55"
+      ]
+    }
+  }
+}

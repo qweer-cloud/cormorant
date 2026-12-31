@@ -1,0 +1,11 @@
+# 认证集 pos / server_path，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+配置文件位于 /home/deploy/app/config.yml
+# SAMPLE
+路径 C:/Users/admin/Desktop/config.ini
+# SAMPLE
+document root /var/www/html/index.php
+# SAMPLE
+nginx 配置 /etc/nginx/nginx.conf
+# SAMPLE
+日志 /opt/app/logs/error.log

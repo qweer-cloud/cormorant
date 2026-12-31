@@ -1,0 +1,13 @@
+# 认证集 neg / js_api_endpoint，用 # SAMPLE 分隔
+# SAMPLE
+var routes = ["/login", "/dashboard", "/app/profile"];
+# SAMPLE
+fetch("/static/js/app.js");
+# SAMPLE
+const go = () => window.open("/login");
+# SAMPLE
+const message = "hello world";
+# SAMPLE
+const PNG = "/assets/img/logo.png";
+# SAMPLE
+const conf = {url: "/login"};

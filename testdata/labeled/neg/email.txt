@@ -1,0 +1,17 @@
+# 认证集 neg / email，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+图标 sprite@2x.png
+# SAMPLE
+logo@3x.svg
+# SAMPLE
+user@localhost
+# SAMPLE
+@example.com
+# SAMPLE
+user@
+# SAMPLE
+user@@example.com
+# SAMPLE
+a@b
+# SAMPLE
+admin@.com

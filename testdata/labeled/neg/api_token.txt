@@ -1,0 +1,13 @@
+# 认证集 neg / api_token，用 # SAMPLE 分隔
+# SAMPLE
+sk-learn tutorial for beginners
+# SAMPLE
+task-1234567890abcdef1234567890abcdef
+# SAMPLE
+glpat-short
+# SAMPLE
+sk_live_short
+# SAMPLE
+ghp_12345
+# SAMPLE
+normal text with github.com/user/repo link

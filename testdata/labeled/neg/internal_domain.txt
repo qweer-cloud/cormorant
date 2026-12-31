@@ -1,0 +1,17 @@
+# 认证集 neg / internal_domain，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+mail 发送到 user@example.internal
+# SAMPLE
+访问 www.example.com
+# SAMPLE
+打开 baidu.com
+# SAMPLE
+localhost:8080
+# SAMPLE
+127.0.0.1
+# SAMPLE
+git@github.com:user/repo.git
+# SAMPLE
+user@corp.com
+# SAMPLE
+https://docs.qq.com

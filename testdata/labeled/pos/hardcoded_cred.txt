@@ -1,0 +1,11 @@
+# 认证集 pos / hardcoded_cred，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+password = "S3cr3t!Passw0rd"
+# SAMPLE
+"api_key": "ApiKeyValue2026xYz"
+# SAMPLE
+secret: "MyS3cr3tValue2026"
+# SAMPLE
+passwd = 'ComplexPwd123!'
+# SAMPLE
+token: "OpaqueTokenValue2026x"

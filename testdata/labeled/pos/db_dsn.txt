@@ -1,0 +1,11 @@
+# 认证集 pos / db_dsn，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+mysql://root:S3cretPass@10.20.30.40:3306/appdb
+# SAMPLE
+postgresql://app:PgPass2026@db.internal:5432/prod
+# SAMPLE
+mongodb://admin:Admin123@172.16.8.20:27017/orders
+# SAMPLE
+redis://:RedisPass@10.0.0.5:6379/0
+# SAMPLE
+jdbc:mysql://root:R00tPass@10.20.30.40:3306/demo

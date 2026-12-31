@@ -1,0 +1,11 @@
+# 认证集 pos / hardcoded_cred_html，用 # SAMPLE 分隔
+# SAMPLE
+&quot;password&quot;:&quot;HtmlEscapedPass2026x&quot;
+# SAMPLE
+&quot;api_key&quot;:&quot;HtmlApiKey2026xYz&quot;
+# SAMPLE
+&quot;token&quot;:&quot;HtmlToken2026xYz12&quot;
+# SAMPLE
+&quot;secret&quot;:&quot;HtmlSecretValue2026x&quot;
+# SAMPLE
+&quot;passwd&quot;:&quot;HtmlPasswd2026xYz&quot;

@@ -1,0 +1,18 @@
+# 认证集 pos / stack_trace，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+java.lang.NullPointerException: null
+	at com.demo.service.UserService.find(UserService.java:42)
+# SAMPLE
+Traceback (most recent call last):
+  File "/app/main.py", line 12, in <module>
+# SAMPLE
+panic: runtime error: invalid memory address
+goroutine 1 [running]:
+main.main()
+	/app/main.go:10
+# SAMPLE
+org.springframework.beans.factory.BeanCreationException: Error creating bean
+	at com.demo.Config.init(Config.java:88)
+# SAMPLE
+System.NullReferenceException: Object reference not set
+   at Demo.Service.Get(UserService.cs:24)

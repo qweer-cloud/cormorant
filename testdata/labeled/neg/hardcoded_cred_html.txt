@@ -1,0 +1,11 @@
+# 认证集 neg / hardcoded_cred_html，用 # SAMPLE 分隔
+# SAMPLE
+&quot;password&quot;:&quot;abc&quot;
+# SAMPLE
+&quot;password&quot;:&quot;null&quot;
+# SAMPLE
+&quot;password&quot;:&quot;${TOKEN}&quot;
+# SAMPLE
+&quot;password&quot;:&quot;***&quot;
+# SAMPLE
+normal html text with &quot;quoted&quot; words

@@ -1,0 +1,11 @@
+# 认证集 pos / session_cookie，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+Cookie: PHPSESSID=abc123def456ghi789jkl
+# SAMPLE
+Set-Cookie: JSESSIONID=8F3A2C1B9D0E7F6A5B4C3D2E1F0A9B8C; Path=/
+# SAMPLE
+sessionid=abcdef1234567890abcdef
+# SAMPLE
+Cookie: connect.sid=xyzXYZ1234567890abc
+# SAMPLE
+Set-Cookie: SESSION_ID=ABCDEF1234567890ABCDEF; HttpOnly

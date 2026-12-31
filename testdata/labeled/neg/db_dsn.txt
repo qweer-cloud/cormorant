@@ -1,0 +1,17 @@
+# 认证集 neg / db_dsn，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+数据库连接串配置在 config.yml
+# SAMPLE
+jdbc:mysql 是不完整前缀
+# SAMPLE
+ams://host/db 未知协议
+# SAMPLE
+http://user:pass@example.com:80/path
+# SAMPLE
+ftp://user:pass@ftp.example.com
+# SAMPLE
+jdbc:oracle:thin:@host:1521:orcl
+# SAMPLE
+mysql: 只有协议名
+# SAMPLE
+db host 10.20.30.40 只是地址

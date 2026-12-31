@@ -1,0 +1,17 @@
+# 认证集 neg / oss_url，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+https://www.example.com/avatar/a.png
+# SAMPLE
+http://localhost:9000/bucket/file
+# SAMPLE
+https://github.com/user/repo/blob/main/file.txt
+# SAMPLE
+ftp://files.example.com/data.zip
+# SAMPLE
+https://cdn.example.com/logo.png
+# SAMPLE
+https://amazonaws.com/path
+# SAMPLE
+https://bucket.oss.example.org/file
+# SAMPLE
+https://example.com/my-bucket/key

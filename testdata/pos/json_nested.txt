@@ -1,0 +1,4 @@
+# 嵌套 JSON 响应样例（人物与值均为虚构）
+{"code":0,"data":{"list":[{"用户":"张三","手机号":"13912345678","身份证号":"440524199001010018"}],"cred":{"password":"JsonPass2026!"}}}
+{"result":{"config":{"db":"mysql://app:DbPass2026@10.20.30.40:3306/orders","token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123"}}}
+{"用户":{"统一社会信用代码":"91350100M000100Y43"}}

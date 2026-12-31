@@ -1,0 +1,25 @@
+# 认证集 neg / private_key，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+-----BEGIN PUBLIC KEY-----
+MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF5x5
+-----END PUBLIC KEY-----
+# SAMPLE
+-----BEGIN CERTIFICATE-----
+MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF5x5
+-----END CERTIFICATE-----
+# SAMPLE
+-----BEGIN CERTIFICATE REQUEST-----
+MIIEowIB
+-----END CERTIFICATE REQUEST-----
+# SAMPLE
+MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF5x5 纯 base64
+# SAMPLE
+private key: abcdefghijklmnop 普通文本
+# SAMPLE
+ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC 公钥
+# SAMPLE
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+Version: GnuPG
+-----END PGP PUBLIC KEY BLOCK-----
+# SAMPLE
+证书 fingerprint SHA256:abcdef1234567890

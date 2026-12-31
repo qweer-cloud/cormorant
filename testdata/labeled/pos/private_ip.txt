@@ -1,0 +1,11 @@
+# 认证集 pos / private_ip，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+DB host 10.20.30.40:3306
+# SAMPLE
+gateway 192.168.1.100
+# SAMPLE
+vpc 172.16.5.5
+# SAMPLE
+node 10.0.0.1
+# SAMPLE
+edge 172.31.255.255

@@ -1,0 +1,17 @@
+# 认证集 neg / stack_trace，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+2026-12-22 10:00:00 INFO application started
+# SAMPLE
+ERROR: something went wrong
+# SAMPLE
+at 10:00 user logged in
+# SAMPLE
+文件 /app/main.py 第 12 行
+# SAMPLE
+null pointer
+# SAMPLE
+Exception: invalid input
+# SAMPLE
+调用栈为空
+# SAMPLE
+warning: deprecated API

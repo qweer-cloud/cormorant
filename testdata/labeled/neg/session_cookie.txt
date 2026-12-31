@@ -1,0 +1,17 @@
+# 认证集 neg / session_cookie，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+Cookie: theme=dark; lang=zh-CN
+# SAMPLE
+Set-Cookie: prefs=abc; Path=/
+# SAMPLE
+session=abc
+# SAMPLE
+cookie: foo=bar
+# SAMPLE
+JSESSIONID=short
+# SAMPLE
+PHPSESSID=123
+# SAMPLE
+auth=xyz
+# SAMPLE
+Set-Cookie: visitor_id=abc123; HttpOnly

@@ -1,0 +1,11 @@
+# 认证集 neg / authorization，用 # SAMPLE 分隔
+# SAMPLE
+Authorization: Bearer abcdef123456
+# SAMPLE
+Authorization: Basic notbase64!!!
+# SAMPLE
+Authorization: Basic YWJj
+# SAMPLE
+Authorization failed: see log for details
+# SAMPLE
+ordinary header Accepted-Encoding: gzip

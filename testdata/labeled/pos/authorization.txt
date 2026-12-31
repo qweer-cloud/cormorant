@@ -1,0 +1,11 @@
+# 认证集 pos / authorization，用 # SAMPLE 分隔
+# SAMPLE
+Authorization: Bearer opq_q99QKJPCABsN9Uas82cxkYrFwvo5nb7XLs
+# SAMPLE
+"Authorization": "Bearer AbcDefToken1234567890"
+# SAMPLE
+authorization = "Bearer Z9y8X7w6V5u4t3s2r1q0p9o8n7m6"
+# SAMPLE
+Authorization: Basic YWRtaW46U3RyMG5nUGFzczk5eA==
+# SAMPLE
+"Authorization": "Basic cm9vdDpSNEBkbWluUGFzczIwMjY="

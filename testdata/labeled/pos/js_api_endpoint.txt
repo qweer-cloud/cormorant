@@ -1,0 +1,11 @@
+# 认证集 pos / js_api_endpoint，用 # SAMPLE 分隔
+# SAMPLE
+fetch("/api/v2/users?page=1&size=20", {method: "GET", headers: {"X-Trace": "t1"}});
+# SAMPLE
+axios.get("/v1/orders", {params: {status: "PAID", pageNo: 1}});
+# SAMPLE
+var x = new XMLHttpRequest(); x.open("DELETE", "/api/v2/items/" + id);
+# SAMPLE
+$.ajax({url: "/legacy/admin/reset", type: "POST", data: {force: 1}});
+# SAMPLE
+fetch(`/api/v3/tenants/${tenantId}/devices`);

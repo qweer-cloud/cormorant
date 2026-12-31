@@ -1,0 +1,11 @@
+# 认证集 pos / email，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+admin@corp-mail.cn
+# SAMPLE
+ops@corp.cn
+# SAMPLE
+user.name@sub.example.cn
+# SAMPLE
+service@company.io
+# SAMPLE
+handler@example.org.cn

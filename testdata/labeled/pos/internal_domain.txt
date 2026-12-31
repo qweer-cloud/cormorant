@@ -1,0 +1,11 @@
+# 认证集 pos / internal_domain，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+访问 http://oa.corp 登录
+# SAMPLE
+redis 主机 db.internal 端口 6379
+# SAMPLE
+注册中心 nacos.internal
+# SAMPLE
+api.lan 提供内部服务
+# SAMPLE
+service.local 域名

@@ -1,0 +1,17 @@
+# 认证集 neg / jwt，用 # SAMPLE 分隔，支持多行样本
+# SAMPLE
+eyJhbGciOiJSUzI1NiJ9.notbase64@@
+# SAMPLE
+abc.def.ghi
+# SAMPLE
+eyJhbGciOiJIUzI1NiJ9.e30.
+# SAMPLE
+header.payload.signature
+# SAMPLE
+eyJhbGciOiJIUzI1NiJ9.@@@.signature
+# SAMPLE
+just.a.normal.string
+# SAMPLE
+eyJhbGciOiJIUzI1NiJ9.e30.invalid@char
+# SAMPLE
+token eyJhbGciOiJIUzI1NiJ9
