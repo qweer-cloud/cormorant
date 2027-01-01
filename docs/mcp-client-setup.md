@@ -82,7 +82,7 @@ MCP 通过 `app.Open` → `secretstore.LoadFingerprintService()` 读取 HMAC 密
 | 参数组合 | `tools/list` 工具数 | 行为与说明 |
 |---|---|---|
 | 默认（都不传） | **11** | 注册全部 11 个工具。`raw:findings`（L1）与 `raw:evidence`（L2）默认关闭：默认响应里 Finding `value`/`meta` 为 `null`，`get_evidence` 返回 `PERMISSION_DENIED`，`fail_reason` 为 `null`，`warnings` 为受控 `[CODE]` 摘要。`analyze`/`cancel_task` 可调用本地任务创建与取消（受 `task:ops` 与路径白名单约束）。 |
-| `--read-only` | **8**（无 `analyze`、`cancel_task`、`mark_finding_status`） | **仅工具注册层**不注册写工具。`tools/list` 排序后为：`check_report_gate`、`get_evidence`、`get_finding`、`get_task_status`、`list_finding_status`、`list_findings`、`list_rules`、`list_tasks`。若客户端仍强行调用未注册的 `analyze`，服务端返回 **JSON-RPC 协议错误 `-32602`（`unknown tool "analyze"`）**，不是 `isError=true` 业务错误信封。**注意：这不表示数据库只读**——进程仍正常打开 SQLite（读写模式、执行迁移/恢复/写锁文件与审计文件），且仍受单实例锁约束（同一 `mcp.db` 不能被第二个 `--read-only` 或普通实例同时打开）。 |
+| `--read-only` | **8**（无 `analyze`、`cancel_task`、`mark_finding_status`） | **仅工具注册层**不注册写工具。`tools/list` 排序后为：`check_report_gate`、`get_evidence`、`get_finding`、`get_task_status`、`list_finding_status`、`list_findings`、`list_rules`、`list_tasks`。若客户端仍强行调用未注册的 `analyze`，服务端返回 **JSON-RPC 协议错误 `-32602`（`unknown tool "analyze"`）**，不是 `isError=true` 业务错误信封。**注意：这不表示数据库只读**——进程仍正常打开 SQLite（读写模式、执行迁移/恢复/写锁文件与审计文件），多实例可同时打开同一 `mcp.db`（靠 WAL 与写排队协调）。 |
 | `--allow-raw` | 默认 11（与 `--read-only` 同用则为 8） | 组合别名，等价于**同时**开启 `--allow-raw-values` 与 `--allow-raw-evidence`。开启后 `include_values=true`、`get_evidence` 及授权 `include_fail_reason=true` 仍须工具参数**显式传 `true` 才会返回原文**（不捆绑默认披露）。开启 `--allow-raw-values`（或 `--allow-raw`）时启动会在 stderr 打印知情提示。 |
 | `--allow-raw-values`（单开） | 11 | 仅开 `raw:findings`：允许 `include_values=true` 与 `include_fail_reason=true`；`get_evidence` 仍返回 `PERMISSION_DENIED`（`required_scope="raw:evidence"`）。 |
 | `--allow-raw-evidence`（单开） | 11 | 仅开 `raw:evidence`：允许 `get_evidence`；`include_values=true` 仍返回 `PERMISSION_DENIED`（`required_scope="raw:findings"`）。 |
@@ -294,7 +294,7 @@ try { Remove-Item -LiteralPath $TmpDir -Recurse -Force -ErrorAction Stop } catch
 
 ```text
 ExitCode: 0
-initialize OK: cormorant-mcp 0.3.0
+initialize OK: cormorant-mcp 0.3.5
 tools/list OK, count: 8
 stderr has audit_stats: True
 ```

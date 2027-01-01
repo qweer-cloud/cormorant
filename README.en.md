@@ -13,21 +13,21 @@
 > About these images: rendered in headless Chromium from the same embedded frontend code (`internal/gui/ui.html`) that the real WebView2 window uses, with constructed sample data in the style of `examples/try-me.txt` (fake endpoints, masked fake secrets). They are not Windows screenshots; fonts and window chrome may differ slightly on a real machine.
 
 - Platform: **Windows 11 only** (other systems/versions are not developed)
-- Version: v0.3.4
+- Version: v0.3.5
 - Network: offline by default, no admin rights needed
 - Positioning: offline extraction + findings ledger, **not a vulnerability scanner** — it sends no packets, crawls nothing, and does no unauthenticated replay. Endpoints are candidates; reachability still needs authorized manual verification.
 
 ## Download & quick start
 
-1. Download `cormorant-v0.3.4-windows-amd64.zip` from Releases (use the actual asset name at release time), verify the SHA256, unzip. It contains a single `cormorant.exe`; put it anywhere, no installer.
+1. Download `cormorant-v0.3.5-windows-x64.zip` from Releases, verify the SHA256, unzip. It contains `cormorant.exe`, `README.txt` and `mcp-config.example.json`; put them anywhere, no installer.
 2. **Double-click `cormorant.exe`** for the GUI; subcommands run the CLI; `cormorant.exe mcp` serves AI agents.
-3. Verify it runs against the bundled fake-secret sample (PowerShell, in the exe directory):
+3. Scan one of your own JS or HAR files to verify it runs (PowerShell, in the exe directory, use your own path):
 
 ```powershell
-.\cormorant.exe scan examples\try-me.txt
+.\cormorant.exe scan D:\cases\capture.har
 ```
 
-Expect about 6 findings (email, mobile number, Authorization credential, hardcoded password, private IP, and one low-confidence "placeholder" item), masked by default, e.g. `138****8000`. Expression assignments like `password = process.env.DB_PASS` should not be reported as real secrets.
+Or double-click to open the GUI and drag a file in. Values are masked by default, e.g. `138****8000`.
 
 ### Two first-run prompts
 
@@ -52,6 +52,7 @@ Expect about 6 findings (email, mobile number, Authorization credential, hardcod
 ```powershell
 .\cormorant.exe scan D:\cases\capture.har          # scan a HAR
 .\cormorant.exe scan D:\cases\logs -o report.html  # scan a directory, HTML report
+# The testdata paths below are samples in the source repo; Release downloads do not include them
 .\cormorant.exe scan testdata\sample.har --format table
 .\cormorant.exe scan testdata\pos --json -o result.json
 .\cormorant.exe scan testdata\pos --rule cn_idcard,email --skip-rule jwt
@@ -111,7 +112,7 @@ Client config example (adjust paths to yours):
 - **`--allow-read-root` must be changed to your real workspace directory** (drive-absolute real directory; relative paths and junction roots are rejected; repeatable). The config copied from the GUI's MCP page contains a placeholder path — leave it unchanged and every `paths` scan returns `PATH_FORBIDDEN`. Allow only the actual workspace, not a whole drive. `CORMORANT_ALLOW_READ_ROOTS` env var also works (`;`-separated on Windows).
 - Inline `inputs` analysis does not need an allowlist root.
 - **Minimal disclosure by default**: secret plaintext is not returned; `include_values=true` / `get_evidence` return `PERMISSION_DENIED`. Only add `--allow-raw-values` / `--allow-raw-evidence` (or the combined `--allow-raw`) when the receiving side — including any remote model — is trusted. Raw responses are audit-logged before release; if auditing fails, nothing is sent.
-- MCP uses its own `mcp.db` (default `%LOCALAPPDATA%\Cormorant\mcp\mcp.db`), physically separate from the GUI/CLI `cormorant.db`; the GUI can view MCP tasks read-only. Only one MCP instance may run at a time; a second exits immediately and reports the lock holder on stderr.
+- MCP uses its own `mcp.db` (default `%LOCALAPPDATA%\Cormorant\mcp\mcp.db`), physically separate from the GUI/CLI `cormorant.db`; the GUI can view MCP tasks read-only. Multiple conversations can attach to the same MCP at once, separated by target and session.
 - If the client only says `Connection closed`, check `cormorant-mcp.log` next to the exe (`--log <path>` to relocate, `--log=off` to disable).
 
 ## Known limits
@@ -131,7 +132,7 @@ Windows 11 only; no custom rule files yet (planned); packer-obfuscated JS and so
 Verify the SHA256 first, then "More info → Run anyway". GUI fails but CLI works usually means the WebView2 Runtime is missing; install Microsoft's WebView2 Runtime as the error message indicates.
 
 **MCP won't connect, only "Connection closed"?**
-Check `cormorant-mcp.log` next to the exe. Common causes: wrong `command` path, another MCP instance holding the lock (the error names the holder pid/exe), or `--allow-read-root` still set to the placeholder.
+Check `cormorant-mcp.log` next to the exe. Common causes: wrong `command` path, or `--allow-read-root` still set to the placeholder.
 
 **MCP `analyze` with `paths` returns PATH_FORBIDDEN?**
 No `--allow-read-root` configured, or the path is outside the allowed roots. The error details echo the current `allowed_roots` and how to enable; add your real workspace to args and restart the client. Inline `inputs` are unaffected.

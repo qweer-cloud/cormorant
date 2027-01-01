@@ -13,21 +13,21 @@
 > 图片说明：以上为云端 Chromium 渲染的界面图，渲染的是与实机 WebView2 相同的内嵌前端代码（`internal/gui/ui.html`），数据为 `examples/try-me.txt` 风格的构造示例（假端点、打码假秘密），不是 Windows 实机截图；字体与窗口边框在实机上可能略有差异。
 
 - 平台：**Windows 11**（唯一支持平台；其他系统/版本未开发）
-- 版本：v0.3.4
+- 版本：v0.3.5
 - 联网：默认不联网，无需管理员权限
 - 定位：离线提取 + 线索台账，**不是漏洞扫描器**——不发包、不爬取、不做未授权重放；端点只是候选清单，能否调通需人工按授权验证
 
 ## 下载与快速开始
 
-1. 在 Releases 下载 `cormorant-v0.3.4-windows-amd64.zip`（发布时以实际附件名为准），核对 SHA256 后解压。里面只有一个 `cormorant.exe`，放任意目录即可，无需安装。
+1. 在 Releases 下载 `cormorant-v0.3.5-windows-x64.zip`，核对 SHA256 后解压。包里有 `cormorant.exe`、`README.txt` 和 `mcp-config.example.json` 三个文件，放任意目录即可，无需安装。
 2. **双击 `cormorant.exe`** 打开 GUI；命令行子命令走 CLI；`cormorant.exe mcp` 给 AI Agent 调用。
-3. 先扫自带假秘密样本验证能跑（PowerShell，在 exe 所在目录）：
+3. 找一个你自己的 JS 或 HAR 文件扫一下验证能跑（PowerShell，在 exe 所在目录，把路径换成你的文件）：
 
 ```powershell
-.\cormorant.exe scan examples\try-me.txt
+.\cormorant.exe scan D:\cases\capture.har
 ```
 
-预期命中约 6 条（邮箱、手机号、Authorization 凭据、硬编码密码、内网 IP 和一条低置信「占位示例」），值默认打码，如 `138****8000`。`password = process.env.DB_PASS` 这类表达式赋值不应被报成真秘密。
+也可以双击打开 GUI，把文件拖进去扫。结果里的值默认打码，如 `138****8000`。
 
 ### 首次运行的两个提示
 
@@ -52,6 +52,7 @@
 ```powershell
 .\cormorant.exe scan D:\cases\capture.har          # 扫 HAR
 .\cormorant.exe scan D:\cases\logs -o report.html  # 扫目录出 HTML 报告
+# 下面 testdata 路径是源码仓库里的样本，下载 Release 的用户没有，换成自己的文件即可
 .\cormorant.exe scan testdata\sample.har --format table
 .\cormorant.exe scan testdata\pos --json -o result.json
 .\cormorant.exe scan testdata\pos --rule cn_idcard,email --skip-rule jwt
@@ -111,7 +112,7 @@ MCP 客户端配置示例（路径改成你的实际路径）：
 - **`--allow-read-root` 必须改成你真实的工作区目录**（盘符绝对路径的真实目录，不接受相对路径或 junction 根；可重复传多个）。GUI「MCP 工具」页复制的配置带的是占位路径，不改的话 `paths` 扫描一律返回 `PATH_FORBIDDEN`。建议只放行实际工作区，不要放行整盘。也可以用环境变量 `CORMORANT_ALLOW_READ_ROOTS` 指定（Windows 多目录以 `;` 分隔）。
 - 纯内联 `inputs` 分析不依赖白名单根。
 - **默认最小披露**：不返回秘密明文，`include_values=true`/`get_evidence` 返回 `PERMISSION_DENIED`。确需完整原文才在 args 显式加 `--allow-raw-values` / `--allow-raw-evidence`（或组合 `--allow-raw`），加之前确认接收方（包括远端模型）受信。返回原文前会先写审计日志，审计失败则不外发。
-- MCP 用独立 `mcp.db`（默认 `%LOCALAPPDATA%\Cormorant\mcp\mcp.db`），与 GUI/CLI 的 `cormorant.db` 物理隔离；GUI 可只读合并查看 MCP 任务。同一时间只允许一个 MCP 实例，第二个会立即退出并在 stderr 报持锁实例信息。
+- MCP 用独立 `mcp.db`（默认 `%LOCALAPPDATA%\Cormorant\mcp\mcp.db`），与 GUI/CLI 的 `cormorant.db` 物理隔离；GUI 可只读合并查看 MCP 任务。多个对话可以同时挂同一个 MCP，靠 target 区分目标、session 区分来源。
 - 客户端只报 `Connection closed` 时，先看 exe 同目录的 `cormorant-mcp.log`（`--log <path>` 改位置，`--log=off` 关闭）。
 
 ## 已知限制
@@ -131,7 +132,7 @@ MCP 客户端配置示例（路径改成你的实际路径）：
 先核对 SHA256，再点「更多信息 → 仍要运行」。GUI 打不开但 CLI 正常，多半是 WebView2 Runtime 缺失，按报错提示安装微软 WebView2 Runtime。
 
 **MCP 连不上，只报 Connection closed？**
-看 exe 同目录 `cormorant-mcp.log`。常见原因：command 路径写错、已有另一个 MCP 实例持锁（报错会写持锁 pid/exe 路径）、`--allow-read-root` 还是占位路径。
+看 exe 同目录 `cormorant-mcp.log`。常见原因：command 路径写错、`--allow-read-root` 还是占位路径。
 
 **MCP analyze 传 paths 报 PATH_FORBIDDEN？**
 没配 `--allow-read-root` 或路径不在允许根内。错误 details 会回显当前 `allowed_roots` 和配置方法；把真实工作区目录加进 args 后重启客户端。内联 `inputs` 不受此限。
