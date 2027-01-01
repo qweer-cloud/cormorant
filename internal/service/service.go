@@ -20,7 +20,7 @@ import (
 // 默认值。
 const (
 	// DefaultEngineVersion 写入任务元数据的引擎版本（对齐 cli.Version 语义）。
-	DefaultEngineVersion = "0.3.4"
+	DefaultEngineVersion = "0.3.5"
 	// DefaultRuleSetVersion 内置规则集版本标签（可复现性快照用）。
 	DefaultRuleSetVersion = "builtin-v1"
 	// DefaultBatchSize 扫描结果落库批次大小。

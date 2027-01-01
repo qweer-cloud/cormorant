@@ -58,15 +58,25 @@ func (n *astNode) childByField(name string) *astNode {
 	return &astNode{n: child, src: n.src}
 }
 
+// namedChild 返回第 i 个命名子节点。gotreesitter 的 NamedChild/NamedChildCount
+// 每次都从头扫描全部子节点，在 program 等子节点很多的节点上反复调用是 O(n²)；
+// Child(i) 是 O(1)，这里单趟遍历到目标即停。
 func (n *astNode) namedChild(i int) *astNode {
-	if !n.valid() || i < 0 || i >= int(n.n.NamedChildCount()) {
+	if !n.valid() || i < 0 {
 		return nil
 	}
-	child := n.n.NamedChild(i)
-	if child == nil {
-		return nil
+	seen := 0
+	for j, cnt := 0, n.n.ChildCount(); j < cnt; j++ {
+		child := n.n.Child(j)
+		if child == nil || !child.IsNamed() {
+			continue
+		}
+		if seen == i {
+			return &astNode{n: child, src: n.src}
+		}
+		seen++
 	}
-	return &astNode{n: child, src: n.src}
+	return nil
 }
 
 func (n *astNode) namedChildCount() int {
@@ -80,12 +90,14 @@ func (n *astNode) namedChildren() []*astNode {
 	if !n.valid() {
 		return nil
 	}
-	cnt := int(n.n.NamedChildCount())
+	cnt := n.n.ChildCount()
 	out := make([]*astNode, 0, cnt)
 	for i := 0; i < cnt; i++ {
-		if c := n.namedChild(i); c != nil {
-			out = append(out, c)
+		child := n.n.Child(i)
+		if child == nil || !child.IsNamed() {
+			continue
 		}
+		out = append(out, &astNode{n: child, src: n.src})
 	}
 	return out
 }

@@ -212,3 +212,34 @@ func TestScaleManyHitsLinear(t *testing.T) {
 	}
 	t.Logf("大量命中: 10k=%v 80k=%v", small, large)
 }
+
+// TestScaleLargeJSLinear 大 JS 文件（顶层语句很多）扫描耗时随规模线性增长。
+// 回归：namedChildren 曾对每个子节点调用 NamedChild(i)，该 API 每次从头扫描，
+// program 子节点多时 O(n²)，1MB 级 bundle 要几十秒。
+func TestScaleLargeJSLinear(t *testing.T) {
+	build := func(n int) string {
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "fetch('/api/user/list%d?page=%d',{method:'POST'});var x%d=1;\n", i%50, i, i)
+		}
+		return b.String()
+	}
+	scan := func(text string) []*engine.Finding {
+		opt := withFP(engine.Options{})
+		eng := engine.New(rule.All(), opt)
+		col := engine.NewCollector(opt)
+		eng.ScanChunk(col, "file", "big.js", text)
+		return col.Findings()
+	}
+	smallText, largeText := build(500), build(4000) // 8×
+	var smallFS, largeFS []*engine.Finding
+	small := timeMin(2, func() { smallFS = scan(smallText) })
+	large := timeMin(2, func() { largeFS = scan(largeText) })
+	if len(smallFS) != 500 || len(largeFS) != 4000 {
+		t.Fatalf("端点数不对: 500 语句=%d 4000 语句=%d", len(smallFS), len(largeFS))
+	}
+	if limit := linearLimit(small, 2*time.Second); large > limit {
+		t.Fatalf("大 JS 扫描非线性退化: 500 语句=%v 4000 语句=%v 上界=%v", small, large, limit)
+	}
+	t.Logf("大 JS: 500 语句=%v 4000 语句=%v", small, large)
+}

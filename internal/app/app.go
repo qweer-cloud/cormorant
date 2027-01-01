@@ -33,7 +33,7 @@ import (
 )
 
 // Version 报告版本号（单一来源，CLI/GUI/MCP 共用）。每修一版末位加一。
-const Version = "0.3.4"
+const Version = "0.3.5"
 
 // BuildTime 构建时间，发布构建经 -ldflags "-X cormorant/internal/app.BuildTime=<RFC3339>" 注入。
 var BuildTime string
